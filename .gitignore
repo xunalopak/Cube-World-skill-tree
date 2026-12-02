@@ -1,0 +1,7 @@
+/build/
+/copie-test/
+/Save/
+__pycache__/
+*.exe
+*.dll
+*.db
