@@ -14,7 +14,6 @@
 #define ELEMENTS(array) (sizeof(array) / sizeof((array)[0]))
 
 int _fltused;
-enum { PANEL_WIDTH = 920, PANEL_HEIGHT = 480 };
 
 #include "model.h"
 
@@ -222,22 +221,16 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     const BOOL first = pressed(2, VK_F9, foreground);
     const BOOL second = pressed(3, VK_F10, foreground);
     const BOOL reset = pressed(4, VK_F11, foreground);
-    POINT cursor;
-    RECT client;
     const BOOL clicked = foreground && GetAsyncKeyState(VK_LBUTTON) & 0x8000;
     const BOOL click_edge = clicked && !state.down[5];
     state.down[5] = clicked;
     int click_branch = 0;
+    POINT cursor;
+    RECT client;
     if (click_edge && state.open && GetCursorPos(&cursor) && ScreenToClient(game_window, &cursor) &&
         GetClientRect(game_window, &client)) {
-        int left = (client.right - client.left - (int)(PANEL_WIDTH * skill_panel_scale)) / 2;
-        int top = (client.bottom - client.top - (int)(PANEL_HEIGHT * skill_panel_scale)) / 2;
-        int panel_x = (int)((cursor.x - left) / skill_panel_scale);
-        int panel_y = (int)((cursor.y - top) / skill_panel_scale);
-        if (panel_x >= 20 && panel_x < PANEL_WIDTH - 20) {
-            if (panel_y >= 105 && panel_y < 248) click_branch = 1;
-            if (panel_y >= 263 && panel_y < 406) click_branch = 2;
-        }
+        click_branch = skill_branch_at(cursor.x, cursor.y, client.right - client.left,
+                                      client.bottom - client.top, skill_panel_scale);
     }
     const DWORD now = GetTickCount();
     if (toggle) state.open = !state.open;

@@ -1,4 +1,19 @@
 typedef struct { int64_t x, y, z; } Position;
+enum { PANEL_WIDTH = 920, PANEL_HEIGHT = 480 };
+
+/* Map client mouse coordinates to the selected branch card at the rendered scale. */
+static int skill_branch_at(int x, int y, int client_width, int client_height, float scale)
+{
+    if (scale <= 0) return 0;
+    const int left = (client_width - (int)(PANEL_WIDTH * scale)) / 2;
+    const int top = (client_height - (int)(PANEL_HEIGHT * scale)) / 2;
+    const int panel_x = (int)((x - left) / scale);
+    const int panel_y = (int)((y - top) / scale);
+    if (panel_x < 20 || panel_x >= PANEL_WIDTH - 20) return 0;
+    if (panel_y >= 105 && panel_y < 248) return 1;
+    if (panel_y >= 263 && panel_y < 406) return 2;
+    return 0;
+}
 
 #pragma pack(push, 4)
 typedef struct {

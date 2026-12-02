@@ -179,6 +179,13 @@ static BYTE widget_visible(void *widget) { return (uintptr_t)widget == 1; }
 
 int main(void)
 {
+    assert(skill_branch_at(300, 280, 1280, 720, 1.0f) == 1);
+    assert(skill_branch_at(300, 440, 1280, 720, 1.0f) == 2);
+    assert(skill_branch_at(185, 280, 1280, 720, 1.0f) == 0);
+    assert(skill_branch_at(80, 220, 800, 600, 0.8f) == 1);
+    assert(skill_branch_at(80, 348, 800, 600, 0.8f) == 2);
+    assert(skill_branch_at(80, 312, 800, 600, 0.8f) == 0);
+    assert(skill_branch_at(80, 220, 800, 600, 0.0f) == 0);
     FIELD(uint32_t, gc, 0x800874) = 2;
     assert(!frontend_visible(gc, widget_visible));
     FIELD(uint32_t, gc, 0x800888) = 1;
@@ -272,5 +279,5 @@ int main(void)
     init(3, 10, 1);
     FIELD(unsigned, gc, 0x800744) = 4300;
     assert(cast(clock_ms) && impact_count == 4 && particle_count == 0);
-    puts("All eight spells and level-10 upgrades passed simulated combat and rendering checks.");
+    puts("Spell combat and scaled skill-card hit testing passed.");
 }
