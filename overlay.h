@@ -50,7 +50,8 @@ static LRESULT CALLBACK skill_window_proc(HWND window, UINT message, WPARAM wpar
         swallowed_cast_key = FALSE;
         InterlockedExchange(&pending_cast, 0);
     }
-    if (message == WM_MOUSEWHEEL && painted_layout.scale > 0 && native_skill_menu_open(controller())) {
+    if (message == WM_MOUSEWHEEL && skill_book_tab == SKILL_TAB_PATHS &&
+        painted_layout.scale > 0 && native_skill_menu_open(controller())) {
         POINT cursor = {(short)LOWORD(lparam), (short)HIWORD(lparam)};
         int x, y;
         if (ScreenToClient(window, &cursor) &&
@@ -75,10 +76,17 @@ static LRESULT CALLBACK skill_window_proc(HWND window, UINT message, WPARAM wpar
             if (client_panel_point(window, painted_layout, painted_viewport,
                                    (short)LOWORD(lparam), (short)HIWORD(lparam), &x, &y)) {
                 if (message == WM_LBUTTONDOWN) {
-                    const int branch = skill_branch_at(x, y);
-                    const Spell *spell = spell_at_point(x, y);
-                    if (spell || branch)
-                        InterlockedExchange(&pending_skill_click, spell ? (LONG)spell->id : -branch);
+                    const SkillTab tab = skill_tab_at(x, y);
+                    if (tab != SKILL_TAB_NONE && tab != skill_book_tab) {
+                        skill_book_tab = tab;
+                        painted_layout.scale = 0;
+                        log_progress(tab == SKILL_TAB_BASE ? "base skills tab selected" : "class paths tab selected");
+                    } else if (skill_book_tab == SKILL_TAB_PATHS) {
+                        const int branch = skill_branch_at(x, y);
+                        const Spell *spell = spell_at_point(x, y);
+                        if (spell || branch)
+                            InterlockedExchange(&pending_skill_click, spell ? (LONG)spell->id : -branch);
+                    }
                 }
                 swallowed_mouse_buttons |= button;
                 SetCapture(window);
@@ -92,6 +100,7 @@ static LRESULT CALLBACK skill_window_proc(HWND window, UINT message, WPARAM wpar
         previous_window_proc = NULL;
         swallowed_mouse_buttons = 0;
         swallowed_cast_key = FALSE;
+        skill_book_tab = SKILL_TAB_BASE;
     }
     return previous ? CallWindowProcW(previous, window, message, wparam, lparam)
                     : DefWindowProcW(window, message, wparam, lparam);
@@ -211,8 +220,27 @@ static const wchar_t *path_name(int branch)
     return paths[state.role - 1][branch - 1];
 }
 
+static void paint_skill_tabs(HDC dc, SkillTab active, POINT hover, int bottom)
+{
+    fill_color(dc, (RECT){PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, bottom}, RGB(0, 0, 0));
+    fill_color(dc, (RECT){9, 13, 316, bottom - 3}, RGB(112, 145, 169));
+    fill_color(dc, (RECT){12, 16, 313, bottom - 6}, RGB(22, 34, 49));
+    const SkillTab hovered = skill_tab_at(hover.x, hover.y);
+    for (SkillTab tab = SKILL_TAB_BASE; tab <= SKILL_TAB_PATHS; ++tab) {
+        const int x = TAB_X + TAB_STEP * (tab - SKILL_TAB_BASE);
+        const int right = x + TAB_WIDTH;
+        fill_color(dc, (RECT){x, TAB_TOP, right, TAB_BOTTOM},
+                   tab == active || tab == hovered ? RGB(64, 77, 89) : RGB(46, 61, 76));
+        if (tab == active) fill_color(dc, (RECT){x, TAB_BOTTOM - 2, right, TAB_BOTTOM}, RGB(255, 215, 72));
+        pixel_centered(dc, (RECT){x, TAB_TOP, right, TAB_BOTTOM - 2},
+                       tab == active ? RGB(255, 215, 72) : RGB(245, 245, 242),
+                       tab == SKILL_TAB_BASE ? L"BASE SKILLS" : L"CLASS PATHS",
+                       DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+}
+
 /* The matching grid coordinates are also used for mouse selection and tooltips. */
-static void paint_skill_tree(HDC dc, DWORD now, POINT hover, int bottom, int rows)
+static void paint_skill_tree(HDC dc, DWORD now, POINT hover, int rows)
 {
     static const wchar_t *roles[] = {L"", L"WARRIOR", L"RANGER", L"MAGE", L"ROGUE"};
     const COLORREF white = RGB(245, 245, 242), cyan = RGB(100, 219, 255);
@@ -220,10 +248,6 @@ static void paint_skill_tree(HDC dc, DWORD now, POINT hover, int bottom, int row
     const Spell *equipped = current_spell();
     const Spell *hovered = spell_at_point(hover.x, hover.y);
     const int hovered_path = skill_branch_at(hover.x, hover.y);
-    fill_color(dc, (RECT){PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, bottom}, RGB(0, 0, 0));
-    fill_color(dc, (RECT){9, 13, 316, bottom - 3}, RGB(112, 145, 169));
-    fill_color(dc, (RECT){12, 16, 313, bottom - 6}, RGB(22, 34, 49));
-    pixel_line(dc, 22, 25, white, L"SPELLBOOK");
     wchar_t level[48];
     wsprintfW(level, L"%s  LV %d", roles[state.role], state.level);
     pixel_line(dc, 22, 48, cyan, level);
@@ -309,7 +333,7 @@ static void paint_spell_tooltip(HDC dc, POINT cursor, int bottom)
     if (left < PANEL_LEFT + 4) left = PANEL_LEFT + 4;
     int top = cursor.y + 21;
     if (top + height > bottom - 4) top = cursor.y - height - 8;
-    if (top < PANEL_TOP + 4) top = PANEL_TOP + 4;
+    if (top < TAB_BOTTOM + 6) top = TAB_BOTTOM + 6;
     const int right = left + width;
     fill_color(dc, (RECT){left, top, right, top + height}, RGB(6, 9, 14));
     fill_color(dc, (RECT){left + 2, top + 2, right - 2, top + height - 2}, RGB(147, 177, 201));
@@ -357,14 +381,70 @@ static const wchar_t *spell_status(DWORD now, wchar_t *text)
     return NULL;
 }
 
+static SkillPanelLayout skillbook_layout(BYTE *gc, D3DVIEWPORT9 view, int rows, SkillTab tab)
+{
+    void *widget = FIELD(void *, gc, 0x800908);
+    void *object = widget ? FIELD(void *, widget, 0x40) : NULL;
+    const int gui_width = FIELD(int, gc, 0x11c), gui_height = FIELD(int, gc, 0x120);
+    float x = 16, y = 64, width = PANEL_RIGHT - PANEL_LEFT;
+    if (object && gui_width > 0 && gui_height > 0) {
+        typedef float (__thiscall *WidgetMeasure)(void *);
+        const float scale_x = (float)view.Width / gui_width, scale_y = (float)view.Height / gui_height;
+        // The native tooltip code reads this same object's position.
+        x = ((WidgetMeasure)AT(0x62f630))(object) * scale_x;
+        y = ((WidgetMeasure)AT(0x62f660))(object) * scale_y;
+        width = ((WidgetMeasure)AT(0x62f600))(object) * scale_x;
+    }
+    SkillPanelLayout layout = skill_panel_layout((float)view.Width, (float)view.Height, x, y, width, rows, tab);
+    layout.x += view.X;
+    layout.y += view.Y;
+    return layout;
+}
+
+/* Use Cube's own action-button layout and draw inside slot 4's frame. */
+static BOOL equipped_icon_bounds(BYTE *gc, D3DVIEWPORT9 view, RECT *bounds)
+{
+    void **buttons = FIELD(void **, gc, 0x8007fc);
+    const uintptr_t end = FIELD(uintptr_t, gc, 0x800800);
+    if (!buttons || end - (uintptr_t)buttons != 7 * sizeof(*buttons) || !buttons[5] ||
+        !FIELD(void *, buttons[5], 0x3c) || !((WidgetVisible)AT(0x47fa10))(buttons[5])) return FALSE;
+    const int width = FIELD(int, gc, 0x11c), height = FIELD(int, gc, 0x120);
+    if (width <= 0 || height <= 50) return FALSE;
+    int x, y;
+    hotbar_icon_position((unsigned)width, (unsigned)height, &x, &y);
+    bounds->left = view.X + (int)((float)x * view.Width / width);
+    bounds->top = view.Y + (int)((float)y * view.Height / height);
+    bounds->right = view.X + (int)((float)(x + HOTBAR_ICON_SIZE) * view.Width / width);
+    bounds->bottom = view.Y + (int)((float)(y + HOTBAR_ICON_SIZE) * view.Height / height);
+    return bounds->right <= (int)(view.X + view.Width) && bounds->bottom <= (int)(view.Y + view.Height) &&
+           bounds->left < bounds->right && bounds->top < bounds->bottom;
+}
+
+static HRESULT draw_overlay_quad(IDirect3DDevice9 *device, float x, float y, float width, float height,
+                                 RECT source, int surface_width, int surface_height)
+{
+    const float u0 = (float)source.left / surface_width, u1 = (float)source.right / surface_width;
+    const float v0 = (float)source.top / surface_height, v1 = (float)source.bottom / surface_height;
+    struct { float x, y, z, rhw, u, v; } quad[] = {
+        {x, y, 0, 1, u0, v0}, {x + width, y, 0, 1, u1, v0},
+        {x, y + height, 0, 1, u0, v1}, {x + width, y + height, 0, 1, u1, v1},
+    };
+    return IDirect3DDevice9_DrawPrimitiveUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
+}
+
 /* Rasterize the game overlay and draw it while restoring Direct3D state. */
 static void render_panel(IDirect3DDevice9 *device)
 {
     static BOOL panel_reported;
+    static unsigned reported_icon;
     BYTE *gc = controller();
     painted_layout.scale = 0;
     if (!state.player || !gc || state.world != gc + 0x2e4 ||
-        state.player != FIELD(void *, state.world, 0xb8)) return;
+        state.player != FIELD(void *, state.world, 0xb8)) {
+        skill_book_tab = SKILL_TAB_BASE;
+        reported_icon = 0;
+        return;
+    }
     const BOOL skills_open = native_skill_menu_open(gc);
     if (!skills_open) {
         panel_reported = FALSE;
@@ -373,19 +453,29 @@ static void render_panel(IDirect3DDevice9 *device)
     const DWORD now = GetTickCount();
     wchar_t status_text[150];
     const wchar_t *status = skills_open ? NULL : spell_status(now, status_text);
-    if (!skills_open && !status) return;
     D3DVIEWPORT9 viewport;
-    if (FAILED(IDirect3DDevice9_GetViewport(device, &viewport)) || viewport.Width < 360 || viewport.Height < 290)
+    if (FAILED(IDirect3DDevice9_GetViewport(device, &viewport)) || viewport.Width < 360 || viewport.Height < 290) {
+        skill_book_tab = SKILL_TAB_BASE;
         return;
+    }
+    const Spell *equipped = current_spell();
+    RECT icon_bounds;
+    const BOOL show_icon = equipped && !state.online && state.level >= equipped->unlock_level &&
+                           !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
+                           equipped_icon_bounds(gc, viewport, &icon_bounds);
+    if (!skills_open && !status && !show_icon) return;
+    const SkillTab tab = (SkillTab)skill_book_tab;
     const int rows = skills_open ? class_spell_rows(state.role) : 0;
-    SkillPanelLayout layout = skill_panel_layout((float)viewport.Width, (float)viewport.Height, rows);
-    layout.x += viewport.X;
-    layout.y += viewport.Y;
+    const SkillPanelLayout layout = skills_open ? skillbook_layout(gc, viewport, rows, tab) : (SkillPanelLayout){0};
+    const int height = skills_open ? layout.height : status ? 32 : 0;
+    const int bottom = height - 10;
+    const int surface_width = height ? PANEL_WIDTH : HOTBAR_ICON_SIZE;
+    const int surface_height = height + (show_icon ? HOTBAR_ICON_SIZE : 0);
 
     BITMAPINFO bitmap_info = {0};
     bitmap_info.bmiHeader.biSize = sizeof(bitmap_info.bmiHeader);
-    bitmap_info.bmiHeader.biWidth = PANEL_WIDTH;
-    bitmap_info.bmiHeader.biHeight = -PANEL_HEIGHT;
+    bitmap_info.bmiHeader.biWidth = surface_width;
+    bitmap_info.bmiHeader.biHeight = -surface_height;
     bitmap_info.bmiHeader.biPlanes = 1;
     bitmap_info.bmiHeader.biBitCount = 32;
     bitmap_info.bmiHeader.biCompression = BI_RGB;
@@ -393,46 +483,50 @@ static void render_panel(IDirect3DDevice9 *device)
     HDC dc = CreateCompatibleDC(NULL);
     uint32_t *pixels = NULL;
     HBITMAP bitmap = dc ? CreateDIBSection(dc, &bitmap_info, DIB_RGB_COLORS, (void **)&pixels, NULL, 0) : NULL;
-    HFONT font = bitmap ? CreateFontW(-11, 0, 0, 0, FW_HEAVY, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                      OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY,
-                                      DEFAULT_PITCH, L"Arial Black") : NULL;
-    if (!font) {
+    HFONT font = bitmap && height ? CreateFontW(-11, 0, 0, 0, FW_HEAVY, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY,
+                                                 DEFAULT_PITCH, L"Arial Black") : NULL;
+    if (!bitmap || (height && !font)) {
         if (bitmap) DeleteObject(bitmap);
         if (dc) DeleteDC(dc);
+        skill_book_tab = SKILL_TAB_BASE;
         return;
     }
     HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
-    HGDIOBJ old_font = SelectObject(dc, font);
-    RECT rect = {0, 0, PANEL_WIDTH, PANEL_HEIGHT};
+    HGDIOBJ old_font = font ? SelectObject(dc, font) : NULL;
+    RECT rect = {0, 0, surface_width, surface_height};
     HBRUSH background = CreateSolidBrush(RGB(23, 26, 34));
     if (background) { FillRect(dc, &rect, background); DeleteObject(background); }
     SetBkMode(dc, TRANSPARENT);
-    const int height = skills_open ? layout.height : 32;
-    const int bottom = height - 10;
     if (skills_open) {
         spell_scroll = skill_scroll(spell_scroll, 0, rows);
         POINT cursor = {-1, -1};
         const BOOL hovering = panel_cursor(layout, viewport, &cursor);
-        paint_skill_tree(dc, now, cursor, bottom, rows);
+        paint_skill_tabs(dc, tab, cursor, bottom);
+        if (tab == SKILL_TAB_PATHS) paint_skill_tree(dc, now, cursor, rows);
         if (hovering) {
-            paint_spell_tooltip(dc, cursor, bottom);
+            if (tab == SKILL_TAB_PATHS) paint_spell_tooltip(dc, cursor, bottom);
             paint_panel_cursor(dc, cursor, bottom);
         }
-    } else line(dc, 12, 8, RGB(255, 202, 114), status);
+    } else if (status) line(dc, 12, 8, RGB(255, 202, 114), status);
+    if (show_icon)
+        draw_skill_icon(dc, (SkillIcon){equipped->icon_x, equipped->icon_y}, 0, height, HOTBAR_ICON_SIZE);
     GdiFlush();
 
     IDirect3DTexture9 *texture = NULL;
-    if (SUCCEEDED(IDirect3DDevice9_CreateTexture(device, PANEL_WIDTH, PANEL_HEIGHT, 1, D3DUSAGE_DYNAMIC,
+    if (SUCCEEDED(IDirect3DDevice9_CreateTexture(device, surface_width, surface_height, 1, D3DUSAGE_DYNAMIC,
                                                 D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &texture, NULL))) {
         D3DLOCKED_RECT lock;
         if (SUCCEEDED(IDirect3DTexture9_LockRect(texture, 0, &lock, NULL, D3DLOCK_DISCARD))) {
-            for (int y = 0; y < height; ++y) {
+            for (int y = 0; y < surface_height; ++y) {
                 uint32_t *row = (uint32_t *)((BYTE *)lock.pBits + y * lock.Pitch);
-                for (int x = 0; x < PANEL_WIDTH; ++x) {
-                    const BOOL opaque = !skills_open ||
-                        (x >= PANEL_LEFT && x < PANEL_RIGHT && y >= PANEL_TOP && y < bottom);
-                    row[x] = (pixels[y * PANEL_WIDTH + x] & 0x00ffffffu) |
-                             (opaque ? (skills_open ? 0xff000000u : 0xe8000000u) : 0);
+                for (int x = 0; x < surface_width; ++x) {
+                    const BOOL icon_pixel = show_icon && y >= height && x < HOTBAR_ICON_SIZE;
+                    const BOOL pane_pixel = skills_open && x >= PANEL_LEFT && x < PANEL_RIGHT &&
+                                            y >= PANEL_TOP && y < bottom;
+                    const uint32_t alpha = icon_pixel || pane_pixel ? 0xff000000u :
+                                           !skills_open && y < height ? 0xe8000000u : 0;
+                    row[x] = (pixels[y * surface_width + x] & 0x00ffffffu) | alpha;
                 }
             }
             IDirect3DTexture9_UnlockRect(texture, 0);
@@ -443,12 +537,6 @@ static void render_panel(IDirect3DDevice9 *device)
                 float draw_height = height * scale;
                 float x = skills_open ? layout.x : viewport.X + viewport.Width - width - 16;
                 float y = skills_open ? layout.y : viewport.Y + viewport.Height - draw_height - 24;
-                float v = (float)height / PANEL_HEIGHT;
-                struct { float x, y, z, rhw, u, v; } quad[] = {
-                    {x, y, 0, 1, 0, 0}, {x + width, y, 0, 1, 1, 0},
-                    {x, y + draw_height, 0, 1, 0, v},
-                    {x + width, y + draw_height, 0, 1, 1, v},
-                };
                 IDirect3DDevice9_SetVertexShader(device, NULL);
                 IDirect3DDevice9_SetPixelShader(device, NULL);
                 IDirect3DDevice9_SetFVF(device, D3DFVF_XYZRHW | D3DFVF_TEX1);
@@ -466,12 +554,25 @@ static void render_panel(IDirect3DDevice9 *device)
                 IDirect3DDevice9_SetTextureStageState(device, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
                 IDirect3DDevice9_SetTextureStageState(device, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
                 IDirect3DDevice9_SetTextureStageState(device, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
-                HRESULT drawn = IDirect3DDevice9_DrawPrimitiveUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
+                if (show_icon) {
+                    HRESULT icon_drawn = draw_overlay_quad(device, (float)icon_bounds.left, (float)icon_bounds.top,
+                                                           (float)(icon_bounds.right - icon_bounds.left),
+                                                           (float)(icon_bounds.bottom - icon_bounds.top),
+                                                           (RECT){0, height, HOTBAR_ICON_SIZE, height + HOTBAR_ICON_SIZE},
+                                                           surface_width, surface_height);
+                    if (reported_icon != equipped->id && SUCCEEDED(icon_drawn)) {
+                        reported_icon = equipped->id;
+                        log_progress("slot 4 spell icon drawn");
+                    }
+                }
+                HRESULT drawn = height ? draw_overlay_quad(device, x, y, width, draw_height,
+                                                           (RECT){0, 0, PANEL_WIDTH, height},
+                                                           surface_width, surface_height) : S_FALSE;
                 if (skills_open && SUCCEEDED(drawn)) {
                     painted_layout = layout;
                     painted_viewport = viewport;
                     if (!panel_reported) {
-                        log_progress("native menu and class paths drawn");
+                        log_progress("tabbed skill book drawn");
                         panel_reported = TRUE;
                     }
                 }
@@ -481,11 +582,12 @@ static void render_panel(IDirect3DDevice9 *device)
         }
         IDirect3DTexture9_Release(texture);
     }
-    SelectObject(dc, old_font);
+    if (old_font) SelectObject(dc, old_font);
     SelectObject(dc, old_bitmap);
-    DeleteObject(font);
+    if (font) DeleteObject(font);
     DeleteObject(bitmap);
     DeleteDC(dc);
+    if (skills_open && painted_layout.scale <= 0) skill_book_tab = SKILL_TAB_BASE;
 }
 
 static HRESULT WINAPI end_scene(IDirect3DDevice9 *device)

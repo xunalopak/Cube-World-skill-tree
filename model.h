@@ -1,9 +1,12 @@
 typedef struct { int64_t x, y, z; } Position;
-enum { PANEL_WIDTH = 325, PANEL_HEIGHT = 491 };
+enum { PANEL_WIDTH = 325 };
 
 enum { PANEL_LEFT = 6, PANEL_TOP = 10, PANEL_RIGHT = 319 };
+enum { TAB_X = 17, TAB_WIDTH = 140, TAB_STEP = 151, TAB_TOP = 18, TAB_BOTTOM = 43 };
+enum { HOTBAR_ICON_SIZE = 32 };
 enum { PATH_LEFT = 22, PATH_WIDTH = 135, PATH_STEP = 146, PATH_TOP = 79, PATH_BOTTOM = 140 };
 enum { SPELL_TOP = 157, SPELL_ROW_HEIGHT = 53, SPELL_VISIBLE_ROWS = 5 };
+typedef enum { SKILL_TAB_NONE, SKILL_TAB_BASE, SKILL_TAB_PATHS } SkillTab;
 typedef struct { float x, y, scale; int height; } SkillPanelLayout;
 typedef struct { int branch; unsigned spell; } SkillChoice;
 
@@ -22,17 +25,44 @@ static SkillChoice read_skill_choice(const char *data, size_t length)
     return (SkillChoice){branch, spell};
 }
 
-/* The native skill pane ends left of center. Fit the mod pane in the right half. */
-static SkillPanelLayout skill_panel_layout(float width, float height, int spell_rows)
+/* Keep the tabs in the same position while sharing the game's original skill pane. */
+static SkillPanelLayout skill_panel_layout(float width, float height, float native_x, float native_y,
+                                           float native_width, int spell_rows, SkillTab tab)
 {
     const int visible = spell_rows < SPELL_VISIBLE_ROWS ? spell_rows : SPELL_VISIBLE_ROWS;
     const int content = SPELL_TOP + visible * SPELL_ROW_HEIGHT + 22;
     const int pane_height = content < 300 ? 300 : content;
-    const float width_scale = (width * 0.5f - 32) / PANEL_WIDTH;
-    const float height_scale = (height - 24) / PANEL_HEIGHT;
+    const float width_scale = (width - 16) / PANEL_WIDTH;
+    const float height_scale = (height - 16) / pane_height;
     float scale = width_scale < height_scale ? width_scale : height_scale;
+    if (native_width >= 180 && native_width <= 500 && native_width / (PANEL_RIGHT - PANEL_LEFT) < scale)
+        scale = native_width / (PANEL_RIGHT - PANEL_LEFT);
     if (scale > 1) scale = 1;
-    return (SkillPanelLayout){width * 0.5f + 16, (height - PANEL_HEIGHT * scale) * 0.5f, scale, pane_height};
+    float x = native_x - PANEL_LEFT * scale;
+    float y = native_y - (TAB_BOTTOM + 6) * scale;
+    // At small resolutions the native pane can begin near the top edge.
+    if (!(y >= 0 && y + pane_height * scale <= height)) {
+        x = width - PANEL_WIDTH * scale - 8;
+        y = 8;
+    }
+    if (!(x >= 0)) x = 0;
+    if (x + PANEL_WIDTH * scale > width) x = width - PANEL_WIDTH * scale;
+    return (SkillPanelLayout){x, y, scale, tab == SKILL_TAB_PATHS ? pane_height : TAB_BOTTOM + 15};
+}
+
+static SkillTab skill_tab_at(int x, int y)
+{
+    if (y < TAB_TOP || y >= TAB_BOTTOM) return SKILL_TAB_NONE;
+    if (x >= TAB_X && x < TAB_X + TAB_WIDTH) return SKILL_TAB_BASE;
+    if (x >= TAB_X + TAB_STEP && x < TAB_X + TAB_STEP + TAB_WIDTH) return SKILL_TAB_PATHS;
+    return SKILL_TAB_NONE;
+}
+
+/* Alpha lays out seven buttons at 48 px intervals. Number 4 is button six. */
+static void hotbar_icon_position(unsigned width, unsigned height, int *x, int *y)
+{
+    *x = (int)(width / 2) + (2 * 5 - 7) * 24 + 6 + 8;
+    *y = (int)height - 50 + 8;
 }
 
 /* Use the same coordinates for the drawn pane, mouse clicks, and cursor. */

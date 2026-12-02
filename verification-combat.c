@@ -195,8 +195,10 @@ int main(void)
     assert(skill_spell_row_at(230, SPELL_TOP + 4 * SPELL_ROW_HEIGHT) == 4);
     assert(skill_spell_row_at(230, SPELL_TOP + 5 * SPELL_ROW_HEIGHT) < 0);
     assert(skill_spell_row_at(162, SPELL_TOP) < 0);
-    assert(skill_panel_layout(1280, 720, 1).height < skill_panel_layout(1280, 720, 5).height);
-    assert(skill_panel_layout(1280, 720, 5).height == skill_panel_layout(1280, 720, 12).height);
+    assert(skill_panel_layout(1280, 720, 128, 120, 300, 1, SKILL_TAB_PATHS).height <
+           skill_panel_layout(1280, 720, 128, 120, 300, 5, SKILL_TAB_PATHS).height);
+    assert(skill_panel_layout(1280, 720, 128, 120, 300, 5, SKILL_TAB_PATHS).height ==
+           skill_panel_layout(1280, 720, 128, 120, 300, 12, SKILL_TAB_PATHS).height);
     for (unsigned i = 0; i < ELEMENTS(spells); ++i) {
         const Spell *spell = &spells[i];
         assert(spell->id > 0 && spell->id <= 99999 && spell->role >= 1 && spell->role <= 4);
@@ -216,12 +218,26 @@ int main(void)
     const int viewports[][2] = {{3440, 1440}, {1280, 720}, {800, 600}, {640, 480}, {360, 290}};
     for (unsigned i = 0; i < ELEMENTS(viewports); ++i) {
         const int width = viewports[i][0], height = viewports[i][1];
-        const SkillPanelLayout layout = skill_panel_layout((float)width, (float)height, 12);
-        assert(layout.x > width / 2 && layout.x + PANEL_WIDTH * layout.scale < width);
-        assert(layout.y > 0 && layout.y + PANEL_HEIGHT * layout.scale < height);
+        const float native_x = width * 0.5f - 460, native_y = height * 0.5f - 240;
+        const SkillPanelLayout layout = skill_panel_layout((float)width, (float)height,
+                                                           native_x, native_y, 300, 12, SKILL_TAB_PATHS);
+        const SkillPanelLayout base = skill_panel_layout((float)width, (float)height,
+                                                         native_x, native_y, 300, 12, SKILL_TAB_BASE);
+        assert(layout.x >= 0 && layout.x + PANEL_WIDTH * layout.scale <= width);
+        assert(layout.y >= 0 && layout.y + layout.height * layout.scale <= height);
+        assert(base.x == layout.x && base.y == layout.y && base.scale == layout.scale);
+        if (native_x >= 16 && native_y >= 50) {
+            assert(fabsf(base.x + PANEL_LEFT * base.scale - native_x) < 0.25f);
+            assert(fabsf(base.y + (TAB_BOTTOM + 6) * base.scale - native_y) < 0.25f);
+        }
         int x, y;
-        assert(!skill_panel_point(layout, width * 0.5f - 10, height * 0.5f, &x, &y));
         assert(!skill_panel_point(layout, layout.x, layout.y, &x, &y));
+        const float tab_row = base.y + (TAB_TOP + 10) * base.scale;
+        assert(skill_panel_point(base, base.x + (TAB_X + 40) * base.scale, tab_row, &x, &y));
+        assert(skill_tab_at(x, y) == SKILL_TAB_BASE);
+        assert(skill_panel_point(base, base.x + (TAB_X + TAB_STEP + 40) * base.scale, tab_row, &x, &y));
+        assert(skill_tab_at(x, y) == SKILL_TAB_PATHS);
+        assert(!skill_panel_point(base, base.x + 88 * base.scale, base.y + 100 * base.scale, &x, &y));
         const float row = layout.y + 100 * layout.scale;
         assert(skill_panel_point(layout, layout.x + 88 * layout.scale, row, &x, &y));
         assert(skill_branch_at(x, y) == 1);
@@ -229,6 +245,9 @@ int main(void)
         assert(skill_branch_at(x, y) == 2);
         assert(skill_panel_point(layout, layout.x + 163 * layout.scale, row, &x, &y));
         assert(skill_branch_at(x, y) == 0);
+        hotbar_icon_position((unsigned)width, (unsigned)height, &x, &y);
+        assert(x == width / 2 + 86 && y == height - 42);
+        assert(x + HOTBAR_ICON_SIZE < width && y + HOTBAR_ICON_SIZE < height);
     }
     assert(!native_skill_menu_open(NULL) && !native_skill_menu_open(gc));
     gc[0x8008f1] = 1;

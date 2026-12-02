@@ -18,13 +18,13 @@ Choose one of the prepared characters and the **Training** world. **N5** profile
 
 | Key | Action |
 | --- | --- |
-| X | Open or close the skills menu. Select and upgrade native skills and specializations on the left. Browse mod spells and paths in the spellbook on the right. |
+| X | Open or close the spellbook. **Base Skills** keeps the game's original point and specialization controls. **Class Paths** shows the mod spells. |
 | F9 / F10 | Choose a branch at level 5 or above. |
 | Mouse click | Select a path or equip an eligible mod spell in slot 4. |
 | Hover / Scroll | Hover over a spell to read its effect, cooldown, and level requirements. Scroll to browse longer paths. |
 | F11 | Reset the choice near a town merchant while the tree is open. |
-| 4 | Cast the equipped mod spell in solo play. Cube World handles the key when there is no equipped mod spell. |
-| Ctrl+4 | Pass 4 to the original action bar when a mod spell is equipped. |
+| 4 | Cast the equipped mod spell in solo play. Its icon appears in slot 4. Cube World handles the key when there is no equipped mod spell. |
+| Ctrl+4 | Show and use the original slot 4 while a mod spell is equipped. |
 
 Both paths show their spells and unlock levels. Hover over each spell for its effect and level upgrade. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet.
 
@@ -47,7 +47,7 @@ cc -std=c17 -O2 -Wall -Wextra -Werror verification-combat.c -lm -o /tmp/cw-alpha
 /tmp/cw-alpha-verification
 ```
 
-Press X and move the cursor between the two panes. On the left, check a native tooltip and spend a native skill point. On the right, hover over a mod spell to read its tooltip, then click to equip it. Close the menu with X and verify that both panes disappear. Check that 4 casts the equipped spell, holding 4 does not requeue it, and Ctrl+4 still reaches the game's fourth slot. Check that typing 4 in chat produces no cast.
+Press X and use **Base Skills** to check a native tooltip and spend a native skill point. Switch to **Class Paths**, hover over a mod spell to read its tooltip, then click to equip it. Switch back to **Base Skills** and check the same native skill rank. Close the menu with X. Verify that slot 4 shows the equipped icon, 4 casts the spell, holding 4 does not requeue it, and Ctrl+4 shows and uses the original slot. Check that typing 4 in chat produces no cast.
 
 For an in-game check, select **Warrior N5**, enter solo play, press X, and choose Riposte in the spellbook. Close X, block an attack, then press 4 within two seconds. Riposte should push the attacker back and deal an impact. Load the same character again to check that the choice persists. Near a town merchant, press F11 while the tree is open to reset the choice, then select Banner.
 

@@ -27,6 +27,8 @@ __attribute__((used, unused)) static void *init_drop_list;
 static HWND game_window;
 static volatile LONG pending_skill_click;
 static volatile LONG pending_cast;
+__attribute__((used)) static volatile LONG skill_book_tab = SKILL_TAB_BASE;
+_Static_assert(SKILL_TAB_PATHS == 2, "Native skill gate tab value");
 
 static CombatState combat;
 static PlayerState state;
@@ -113,6 +115,7 @@ static void clear_character(void)
     state.ready_at = state.block_until = state.message_until = 0;
     InterlockedExchange(&pending_skill_click, 0);
     InterlockedExchange(&pending_cast, 0);
+    skill_book_tab = SKILL_TAB_BASE;
     memset(&combat, 0, sizeof(combat));
 }
 
@@ -318,6 +321,32 @@ __attribute__((naked)) static void tick_entry(void)
 
 #include "overlay.h"
 
+/* Switch the native skill page without changing X mode, mouse capture, or point ownership. */
+static void __fastcall set_native_skill_page(void *widget, void *unused, BYTE visible)
+{
+    (void)unused;
+    ((void (__thiscall *)(void *, BYTE))AT(0x411a90))(widget, visible && skill_book_tab != SKILL_TAB_PATHS);
+}
+
+/* Preserve the original registers and give each native branch its expected zero flag. */
+__attribute__((naked)) static void native_skill_draw_gate(void)
+{
+    __asm__ volatile(
+        "cmpb $0, 0x8008f1(%eax)\n"
+        "je 1f\n"
+        "cmpl $2, _skill_book_tab\n"
+        "1: retl\n");
+}
+
+__attribute__((naked)) static void native_skill_click_gate(void)
+{
+    __asm__ volatile(
+        "cmpb $0, 0x8008f1(%edi)\n"
+        "je 1f\n"
+        "cmpl $2, _skill_book_tab\n"
+        "1: retl\n");
+}
+
 static BOOL same_call(const BYTE *site, const void *destination)
 {
     int32_t rel;
@@ -362,9 +391,16 @@ static BOOL install(void)
     // The native menu button, X handler, and cursor check must refer to the same skills flag.
     const BYTE skills_flag_check[] = {0x80, 0xba, 0xf1, 0x08, 0x80, 0x00, 0x00};
     const BYTE ui_check_start[] = {0x8b, 0xd1, 0x8b, 0x82, 0x14, 0x0a, 0x80, 0x00};
+    const BYTE skill_draw_check[] = {0x80, 0xb8, 0xf1, 0x08, 0x80, 0x00, 0x00, 0x0f, 0x84};
+    const BYTE skill_click_check[] = {0x80, 0xbf, 0xf1, 0x08, 0x80, 0x00, 0x00, 0x0f, 0x84};
     if (!same_call(AT(0x47e7d1), AT(0x488c70)) || !same_call(AT(0x47b805), AT(0x488c70)) ||
         memcmp(AT(0x47f203), skills_flag_check, sizeof(skills_flag_check)) ||
-        memcmp(AT(0x47f1d0), ui_check_start, sizeof(ui_check_start))) return FALSE;
+        memcmp(AT(0x47f1d0), ui_check_start, sizeof(ui_check_start)) ||
+        !same_call(AT(0x48da06), AT(0x411a90)) ||
+        memcmp(AT(0x48da3a), skill_draw_check, sizeof(skill_draw_check)) ||
+        memcmp(AT(0x47b849), skill_click_check, sizeof(skill_click_check)) ||
+        !same_call(AT(0x48da54), AT(0x62f630)) || !same_call(AT(0x48da84), AT(0x62f660)) ||
+        !same_call(AT(0x483af6), AT(0x62f600))) return FALSE;
     const BYTE particle_list[] = {0x8d, 0xb7, 0x40, 0x07, 0x80, 0x00};
     if (!same_call(AT(0x495327), AT(0x465de0)) || !same_call(AT(0x49555f), AT(0x4869d0)) ||
         memcmp(AT(0x495f25), particle_list, sizeof(particle_list))) return FALSE;
@@ -372,6 +408,9 @@ static BOOL install(void)
         {0x595a60, observe_hit, 10, 0xe9},
         {0x60cd0b, tick_entry, 5, 0xe8},
         {0x4c874a, create_d3d, 5, 0xe8},
+        {0x48da06, set_native_skill_page, 5, 0xe8},
+        {0x48da3a, native_skill_draw_gate, 7, 0xe8},
+        {0x47b849, native_skill_click_gate, 7, 0xe8},
     };
     typedef struct { BYTE *site; unsigned size; BYTE code[10]; DWORD previous; } GamePatch;
     GamePatch patches[ELEMENTS(hooks)] = {0};
