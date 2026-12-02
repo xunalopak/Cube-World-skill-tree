@@ -217,11 +217,15 @@ static BOOL pressed(unsigned index, int key, BOOL foreground)
 /* Handle branch selection and cast input on each solo world tick. */
 __attribute__((used)) static void process_tick(void *world, void *effects, void *drops)
 {
-    if (!select_character(world)) return;
+    if (!select_character(world)) {
+        state.open = FALSE;
+        InterlockedExchange(&panel_input_open, FALSE);
+        return;
+    }
     const BOOL foreground = game_window && GetAncestor(GetForegroundWindow(), GA_ROOT) ==
                                              GetAncestor(game_window, GA_ROOT);
-    BYTE *gc = controller();
-    state.open = gc && skill_menu_visible(gc, (WidgetVisible)AT(0x47fa10));
+    /* shortcut: follow native X toggles because SkillWidget cannot safely use WidgetVisible. */
+    if (pressed(5, 'X', foreground)) state.open = !state.open;
     InterlockedExchange(&panel_input_open, state.open);
     const BOOL cast = pressed(1, VK_F7, foreground);
     const BOOL first = pressed(2, VK_F9, foreground);

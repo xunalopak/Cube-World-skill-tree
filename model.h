@@ -65,11 +65,3 @@ static BOOL frontend_visible(const BYTE *controller, WidgetVisible visible)
     }
     return FALSE;
 }
-
-/* The native X menu owns this widget in the game controller. */
-static BOOL skill_menu_visible(const BYTE *controller, WidgetVisible visible)
-{
-    uint32_t widget;
-    memcpy(&widget, controller + 0x80090c, sizeof(widget));
-    return widget && visible((void *)(uintptr_t)widget);
-}
