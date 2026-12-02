@@ -14,7 +14,7 @@ Prepare the test copy once, then launch it from this repository. Rebuilt DLLs an
 ./launch-test.sh
 ```
 
-Choose one of the prepared characters and the **Entrainement** world. **N5** profiles have base spells, while **N10** profiles also have their upgrades. The Warrior has a sword, shield, and defensive specialization.
+Choose one of the prepared characters and the **Training** world. **N5** profiles have base spells, while **N10** profiles also have their upgrades. The Warrior has a sword, shield, and defensive specialization.
 
 | Key | Action |
 | --- | --- |
@@ -24,15 +24,15 @@ Choose one of the prepared characters and the **Entrainement** world. **N5** pro
 | F11 | Reset the choice near a town merchant while the tree is open. |
 | F7 | Cast the selected spell while the tree is closed. |
 
-The interface displays each spell, its level requirement, upgrade, and unlock state. Original spell effects use the game's entity and combat systems. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet. Active combat spells are enabled in solo play.
+The interface displays each spell, its level requirement, upgrade, and unlock state. Each spell and each of the eight specializations has its own illustrated icon. Original spell effects use the game's entity and combat systems. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet. Active combat spells are enabled in solo play.
 
 ## Build and install under Wine
 
 The build requires `clang`, `lld-link`, 32-bit Wine headers and import libraries, Python 3, and `flock`. Set `WINE_INCLUDE_DIR` and `WINE_PE32_LIB_DIR` if Wine is installed elsewhere.
 
-`build.sh` produces `build/ArbreAlpha.dll`. `prepare-test.sh` verifies the original executable, adds eight ready-to-test characters to the isolated test saves, copies `assets/skill-icons.bmp`, and installs the DLL as `dinput8.dll`. The test copy uses its own saves and Wine prefix. At load time, the DLL forwards DirectInput calls to Wine's system library.
+`build.sh` produces `build/ArbreAlpha.dll`. `prepare-test.sh` verifies the original executable, adds eight ready-to-test characters to the isolated test saves, copies `assets/skill-icons-v2.bmp`, and installs the DLL as `dinput8.dll`. The test copy uses its own saves and Wine prefix. At load time, the DLL forwards DirectInput calls to Wine's system library.
 
-For manual installation, place the DLL as `dinput8.dll` beside a **copy** of `Cube.exe`, copy the `assets` directory beside it, and launch with `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. Character paths are stored in `Save/ArbreAlpha-*.txt` beside the game executable.
+For manual installation, place the DLL as `dinput8.dll` beside a **copy** of `Cube.exe`, copy the `assets/skill-icons-v2.bmp` atlas beside it, and launch with `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. Character paths are stored in `Save/ArbreAlpha-*.txt` beside the game executable.
 
 ## Test the spells
 

@@ -77,7 +77,7 @@ def append_records(path, records, name_of, expected):
 # Add the eight class and level presets to this repository's test copy.
 def main():
     destination = Path(sys.argv[1]).resolve()
-    expected = Path(__file__).resolve().parent / "copie-test" / "Save"
+    expected = Path(__file__).resolve().parent / "test-copy" / "Save"
     if destination != expected:
         raise SystemExit("This tool only edits the isolated test save.")
     presets = [(role, level, label + b" N" + str(level).encode())

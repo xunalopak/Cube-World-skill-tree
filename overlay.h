@@ -1,7 +1,10 @@
 typedef struct { int x, y; } SkillIcon;
-static const SkillIcon class_icons[] = {{0, 0}, {2, 1}, {1, 2}, {3, 0}};
+static const SkillIcon class_icons[] = {{0, 0}, {2, 0}, {0, 1}, {2, 1}};
+static const SkillIcon subclass_icons[4][2] = {
+    {{0, 0}, {1, 0}}, {{2, 0}, {3, 0}}, {{0, 1}, {1, 1}}, {{2, 1}, {3, 1}}
+};
 static const SkillIcon spell_icons[4][2] = {
-    {{1, 0}, {2, 0}}, {{3, 1}, {0, 2}}, {{2, 2}, {3, 2}}, {{0, 1}, {1, 1}}
+    {{0, 2}, {0, 3}}, {{1, 2}, {1, 3}}, {{2, 2}, {2, 3}}, {{3, 2}, {3, 3}}
 };
 static HBITMAP skill_atlas;
 
@@ -45,7 +48,7 @@ static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
         if (length && length < ELEMENTS(path) - 24) {
             wchar_t *end = wcsrchr(path, L'\\');
             if (end) {
-                wcscpy(end + 1, L"assets\\skill-icons.bmp");
+                wcscpy(end + 1, L"assets\\skill-icons-v2.bmp");
                 skill_atlas = (HBITMAP)LoadImageW(NULL, path, IMAGE_BITMAP, 0, 0,
                                                   LR_LOADFROMFILE | LR_CREATEDIBSECTION);
             }
@@ -55,7 +58,7 @@ static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
     HDC source = CreateCompatibleDC(dc);
     if (!source) return;
     HGDIOBJ previous = SelectObject(source, skill_atlas);
-    StretchBlt(dc, x, y, size, size, source, icon.x * 313, icon.y * 418, 313, 418, SRCCOPY);
+    StretchBlt(dc, x, y, size, size, source, icon.x * 256, icon.y * 256, 256, 256, SRCCOPY);
     SelectObject(source, previous);
     DeleteDC(source);
 }
@@ -87,7 +90,7 @@ static int paint_skill_tree(HDC dc, DWORD now)
     line(dc, 78, 40, muted, text);
     line(dc, 706, 27, muted, L"F8  CLOSE");
     line(dc, 30, 82, muted, L"REQUIREMENT");
-    line(dc, 157, 82, muted, L"ACTIVE SKILL");
+    line(dc, 225, 82, muted, L"ACTIVE SKILL");
     line(dc, 612, 82, muted, L"LEVEL 10 UPGRADE");
     line(dc, 767, 82, muted, L"STATE");
     for (int branch = 0; branch < 2; ++branch) {
@@ -102,20 +105,20 @@ static int paint_skill_tree(HDC dc, DWORD now)
         DeleteObject(card);
         Rectangle(dc, 21, row + 1, PANEL_WIDTH - 21, row + 142);
         line(dc, 34, row + 25, accent, paths[state.role - 1][branch]);
-        line(dc, 45, row + 67, unlocked ? green : muted, L"5");
-        MoveToEx(dc, 69, row + 72, NULL);
-        LineTo(dc, 126, row + 72);
-        Ellipse(dc, 120, row + 66, 132, row + 78);
-        draw_skill_icon(dc, spell_icons[state.role - 1][branch], 147, row + 19, 88);
-        line(dc, 248, row + 24, selected ? gold : white, spell->name);
-        line(dc, 248, row + 48, muted, spell->effect);
-        line(dc, 248, row + 76, muted, L"ACTIVE  /  F7 TO CAST");
-        MoveToEx(dc, 484, row + 72, NULL);
-        LineTo(dc, 593, row + 72);
-        Ellipse(dc, 587, row + 66, 599, row + 78);
-        line(dc, 606, row + 56, state.level >= 10 && selected ? green : muted,
+        line(dc, 32, row + 21, unlocked ? green : muted, L"LEVEL 5");
+        line(dc, 29, row + 42, selected ? gold : white, paths[state.role - 1][branch]);
+        draw_skill_icon(dc, subclass_icons[state.role - 1][branch], 35, row + 67, 60);
+        draw_skill_icon(dc, spell_icons[state.role - 1][branch], 137, row + 31, 78);
+        line(dc, 225, row + 22, selected ? gold : white, spell->name);
+        RECT effect = {225, row + 46, 479, row + 99};
+        paragraph(dc, effect, muted, spell->effect);
+        line(dc, 225, row + 111, muted, L"ACTIVE  /  F7 TO CAST");
+        MoveToEx(dc, 493, row + 72, NULL);
+        LineTo(dc, 585, row + 72);
+        Ellipse(dc, 579, row + 66, 591, row + 78);
+        line(dc, 599, row + 56, state.level >= 10 && selected ? green : muted,
              selected && state.level >= 10 ? L"UNLOCKED" : L"LEVEL 10");
-        RECT upgrade = {606, row + 81, 756, row + 133};
+        RECT upgrade = {599, row + 81, 756, row + 133};
         paragraph(dc, upgrade, muted, spell->upgrade);
         line(dc, 771, row + 62, selected ? gold : unlocked ? green : muted,
              selected ? L"SELECTED" : !unlocked ? L"LOCKED" :
