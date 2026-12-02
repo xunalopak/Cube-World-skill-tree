@@ -1,5 +1,7 @@
 typedef struct {
-    /* Player-facing spell description, upgrade, cooldown, and cast callback. */
+    unsigned id;
+    int role, branch, unlock_level, upgrade_level;
+    int icon_x, icon_y;
     const wchar_t *name, *effect, *upgrade;
     DWORD cooldown;
     BOOL (*cast)(void *effects, void *drops, DWORD now);
@@ -476,17 +478,50 @@ static void __fastcall observe_hit(void *world, void *ignored, Hit *hit, void *e
     apply_hit(world, hit, effects, drops);
 }
 
-/* Keep the original class order used by the game and map each class to two spells. */
-static const Spell spells[4][2] = {
-    {{L"Riposte", L"Counterattack and push back after a block.", L"Push farther and stun the attacker.", 6500, riposte},
-     {L"Banner", L"Protect nearby allies for 8 seconds.", L"Knock back enemies when placed.", 22000, banner}},
-    {{L"Piercing Shot", L"Pierce enemies along the arrow path.", L"Stun targets after the first hit.", 9000, piercing_shot},
-     {L"Root Trap", L"Root the first enemy that triggers it.", L"Roots spread to nearby enemies.", 21000, root_trap}},
-    {{L"Chain Lightning", L"Lightning bounces between up to 3 enemies.", L"Add one bounce and stun the final target.", 11000, chain_lightning},
-     {L"Protective Prism", L"Absorb damage for you or the targeted ally.", L"Shield another ally or strengthen your shield.", 20000, prism}},
-    {{L"Shadow Step", L"Blink behind the target if the path is clear.", L"Your next attack against the target is stronger.", 12000, shadow_step},
-     {L"Blind Powder", L"Interrupt nearby enemies.", L"Also slow affected enemies.", 17000, powder}},
+/* The first entry in each path is the default for older saves. Keep IDs stable. */
+static const Spell spells[] = {
+    {1, 1, 1, 5, 10, 0, 2, L"Riposte", L"Counterattack and push back after a block.",
+     L"Push farther and stun the attacker.", 6500, riposte},
+    {2, 1, 2, 5, 10, 1, 2, L"Banner", L"Protect nearby allies for 8 seconds.",
+     L"Knock back enemies when placed.", 22000, banner},
+    {3, 2, 1, 5, 10, 2, 2, L"Piercing Shot", L"Pierce enemies along the arrow path.",
+     L"Stun targets after the first hit.", 9000, piercing_shot},
+    {4, 2, 2, 5, 10, 3, 2, L"Root Trap", L"Root the first enemy that triggers it.",
+     L"Roots spread to nearby enemies.", 21000, root_trap},
+    {5, 3, 1, 5, 10, 0, 3, L"Chain Lightning", L"Lightning bounces between up to 3 enemies.",
+     L"Add one bounce and stun the final target.", 11000, chain_lightning},
+    {6, 3, 2, 5, 10, 1, 3, L"Protective Prism", L"Absorb damage for you or the targeted ally.",
+     L"Shield another ally or strengthen your shield.", 20000, prism},
+    {7, 4, 1, 5, 10, 2, 3, L"Shadow Step", L"Blink behind the target if the path is clear.",
+     L"Your next attack against the target is stronger.", 12000, shadow_step},
+    {8, 4, 2, 5, 10, 3, 3, L"Blind Powder", L"Interrupt nearby enemies.",
+     L"Also slow affected enemies.", 17000, powder},
 };
 
-/* Return the selected branch's spell for the active original class. */
-static const Spell *current_spell(void) { return &spells[state.role - 1][state.branch - 1]; }
+static const Spell *class_spell_at(int role, int branch, int row)
+{
+    for (unsigned i = 0; i < ELEMENTS(spells); ++i)
+        if (spells[i].role == role && spells[i].branch == branch && row-- == 0) return &spells[i];
+    return NULL;
+}
+
+static const Spell *class_spell_by_id(int role, unsigned id)
+{
+    for (unsigned i = 0; i < ELEMENTS(spells); ++i)
+        if (spells[i].role == role && spells[i].id == id) return &spells[i];
+    return NULL;
+}
+
+static int class_spell_rows(int role)
+{
+    int counts[2] = {0};
+    for (unsigned i = 0; i < ELEMENTS(spells); ++i)
+        if (spells[i].role == role) ++counts[spells[i].branch - 1];
+    return counts[0] > counts[1] ? counts[0] : counts[1];
+}
+
+static const Spell *current_spell(void)
+{
+    const Spell *spell = class_spell_by_id(state.role, state.equipped_spell);
+    return spell && spell->branch == state.branch ? spell : class_spell_at(state.role, state.branch, 0);
+}

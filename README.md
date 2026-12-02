@@ -18,13 +18,17 @@ Choose one of the prepared characters and the **Training** world. **N5** profile
 
 | Key | Action |
 | --- | --- |
-| X | Open or close the skills menu. Spend the game's skill points and switch native specializations on the left. View the mod's class paths on the right. |
+| X | Open or close the skills menu. Select and upgrade native skills and specializations on the left. Browse mod spells and paths in the spellbook on the right. |
 | F9 / F10 | Choose a branch at level 5 or above. |
-| Mouse click | Select a path in the Class Paths pane. |
+| Mouse click | Select a path or equip an eligible mod spell in slot 4. |
+| Hover / Scroll | Hover over a spell to read its effect, cooldown, and level requirements. Scroll to browse longer paths. |
 | F11 | Reset the choice near a town merchant while the tree is open. |
-| F7 | Cast the selected spell while the tree is closed. |
+| 4 | Cast the equipped mod spell in solo play. Cube World handles the key when there is no equipped mod spell. |
+| Ctrl+4 | Pass 4 to the original action bar when a mod spell is equipped. |
 
-Both class paths show their spells, level requirements, upgrades, and unlock states. Each mod spell and path has its own illustrated icon. Mod spells use the game's entity and combat systems. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet. Mod spells are enabled in solo play.
+Both paths show their spells and unlock levels. Hover over each spell for its effect and level upgrade. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet.
+
+To extend a path, add a record to the catalog in `spells.h` with a unique, stable ID, class, path, level requirements, atlas cell, descriptions, cooldown, and cast function. The spellbook lists the catalog in order within each path. The first entry in each path is the default for older character saves. The equipped spell and path are saved together.
 
 ## Build and install under Wine
 
@@ -43,9 +47,9 @@ cc -std=c17 -O2 -Wall -Wextra -Werror verification-combat.c -lm -o /tmp/cw-alpha
 /tmp/cw-alpha-verification
 ```
 
-Press X and move the cursor between the two panes. On the left, check that native tooltips and skill point controls respond. On the right, verify that the pointer stays visible over both paths and that a click selects only the mod path. Close the menu with X and verify that both panes disappear.
+Press X and move the cursor between the two panes. On the left, check a native tooltip and spend a native skill point. On the right, hover over a mod spell to read its tooltip, then click to equip it. Close the menu with X and verify that both panes disappear. Check that 4 casts the equipped spell, holding 4 does not requeue it, and Ctrl+4 still reaches the game's fourth slot. Check that typing 4 in chat produces no cast.
 
-For an in-game check, select **Warrior N5**, enter solo play, press X, and choose the first branch with F9 or its card. Close X, block an attack, then press F7 within two seconds. Riposte should push the attacker back and deal an impact. Load the same character again to check that the choice persists. Near a town merchant, press F11 while the tree is open to reset the choice, then select Banner.
+For an in-game check, select **Warrior N5**, enter solo play, press X, and choose Riposte in the spellbook. Close X, block an attack, then press 4 within two seconds. Riposte should push the attacker back and deal an impact. Load the same character again to check that the choice persists. Near a town merchant, press F11 while the tree is open to reset the choice, then select Banner.
 
 Check that Shadow Step moves behind its target when the path is clear, Blind Powder interrupts nearby enemies, Piercing Shot hits enemies along a line, Root Trap immobilizes its first trigger, Chain Lightning bounces between targets, and Prism absorbs incoming damage.
 

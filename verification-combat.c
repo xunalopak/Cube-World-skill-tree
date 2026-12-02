@@ -179,10 +179,44 @@ static BYTE widget_visible(void *widget) { return (uintptr_t)widget == 1; }
 
 int main(void)
 {
+    SkillChoice choice = read_skill_choice("2", 1);
+    assert(choice.branch == 2 && choice.spell == 0);
+    choice = read_skill_choice("2:23", 4);
+    assert(choice.branch == 2 && choice.spell == 23);
+    assert(!read_skill_choice("0:23", 4).spell && !read_skill_choice("2:abc", 5).branch);
+    assert(!read_skill_choice("1:123456", 8).branch && !read_skill_choice("1:", 2).branch);
+    assert(skill_scroll(0, -1, 12) == 0);
+    assert(skill_scroll(0, 1, 1) == 0);
+    assert(skill_scroll(6, 1, 12) == 7);
+    assert(skill_scroll(7, 1, 12) == 7);
+    assert(skill_spell_row_at(89, SPELL_TOP - 1) < 0);
+    assert(skill_spell_row_at(89, SPELL_TOP) == 0);
+    assert(skill_spell_row_at(89, SPELL_TOP + SPELL_ROW_HEIGHT - 1) < 0);
+    assert(skill_spell_row_at(230, SPELL_TOP + 4 * SPELL_ROW_HEIGHT) == 4);
+    assert(skill_spell_row_at(230, SPELL_TOP + 5 * SPELL_ROW_HEIGHT) < 0);
+    assert(skill_spell_row_at(162, SPELL_TOP) < 0);
+    assert(skill_panel_layout(1280, 720, 1).height < skill_panel_layout(1280, 720, 5).height);
+    assert(skill_panel_layout(1280, 720, 5).height == skill_panel_layout(1280, 720, 12).height);
+    for (unsigned i = 0; i < ELEMENTS(spells); ++i) {
+        const Spell *spell = &spells[i];
+        assert(spell->id > 0 && spell->id <= 99999 && spell->role >= 1 && spell->role <= 4);
+        assert(spell->branch >= 1 && spell->branch <= 2 && spell->upgrade_level >= spell->unlock_level);
+        for (unsigned j = 0; j < i; ++j) assert(spell->id != spells[j].id);
+        assert(class_spell_by_id(spell->role, spell->id) == spell);
+    }
+    for (int role = 1; role <= 4; ++role) {
+        assert(class_spell_rows(role) >= 1);
+        for (int branch = 1; branch <= 2; ++branch) {
+            const Spell *first = class_spell_at(role, branch, 0);
+            assert(first && !class_spell_at(role, branch, class_spell_rows(role)));
+            state = (PlayerState){.role = role, .branch = branch, .equipped_spell = 99999};
+            assert(current_spell() == first);
+        }
+    }
     const int viewports[][2] = {{3440, 1440}, {1280, 720}, {800, 600}, {640, 480}, {360, 290}};
     for (unsigned i = 0; i < ELEMENTS(viewports); ++i) {
         const int width = viewports[i][0], height = viewports[i][1];
-        const SkillPanelLayout layout = skill_panel_layout((float)width, (float)height);
+        const SkillPanelLayout layout = skill_panel_layout((float)width, (float)height, 12);
         assert(layout.x > width / 2 && layout.x + PANEL_WIDTH * layout.scale < width);
         assert(layout.y > 0 && layout.y + PANEL_HEIGHT * layout.scale < height);
         int x, y;

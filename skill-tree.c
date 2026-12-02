@@ -26,6 +26,7 @@ static ApplyHit apply_hit;
 __attribute__((used, unused)) static void *init_drop_list;
 static HWND game_window;
 static volatile LONG pending_skill_click;
+static volatile LONG pending_cast;
 
 static CombatState combat;
 static PlayerState state;
@@ -53,25 +54,25 @@ static void save_path(wchar_t *path, size_t count)
               (unsigned long)state.name_hash);
 }
 
-/* Load the saved branch, accepting only the three defined values. */
-static int load_branch(void)
+static SkillChoice load_choice(void)
 {
     wchar_t path[MAX_PATH];
     save_path(path, ELEMENTS(path));
-    if (!*path) return 0;
+    if (!*path) return (SkillChoice){0};
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
                               NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return 0;
-    char content[2];
+    if (file == INVALID_HANDLE_VALUE) return (SkillChoice){0};
+    char content[8];
     DWORD received;
     BOOL ok = ReadFile(file, content, sizeof(content), &received, NULL);
     CloseHandle(file);
-    return ok && received == 1 && content[0] >= '0' && content[0] <= '2' ? content[0] - '0' : 0;
+    return ok ? read_skill_choice(content, received) : (SkillChoice){0};
 }
 
-/* Atomically replace the selected-branch file to preserve character data. */
-static BOOL save_branch(int branch)
+/* Save the path and equipped spell together so they cannot get out of sync. */
+static BOOL save_choice(int branch, unsigned spell)
 {
+    if (branch < 0 || branch > 2 || spell > 99999 || (!branch && spell)) return FALSE;
     wchar_t path[MAX_PATH];
     save_path(path, ELEMENTS(path));
     if (!*path) return FALSE;
@@ -80,9 +81,11 @@ static BOOL save_branch(int branch)
     HANDLE file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE) return FALSE;
-    const char value = (char)('0' + branch);
+    char value[8];
+    int length = spell ? wsprintfA(value, "%d:%u", branch, spell) : wsprintfA(value, "%d", branch);
     DWORD written;
-    BOOL ok = WriteFile(file, &value, 1, &written, NULL) && written == 1 && FlushFileBuffers(file);
+    BOOL ok = WriteFile(file, value, (DWORD)length, &written, NULL) &&
+              written == (DWORD)length && FlushFileBuffers(file);
     CloseHandle(file);
     if (ok && MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return TRUE;
     DeleteFileW(temporary);
@@ -109,6 +112,7 @@ static void clear_character(void)
     state.world = state.player = NULL;
     state.ready_at = state.block_until = state.message_until = 0;
     InterlockedExchange(&pending_skill_click, 0);
+    InterlockedExchange(&pending_cast, 0);
     memset(&combat, 0, sizeof(combat));
 }
 
@@ -144,7 +148,9 @@ static BOOL select_character(void *world)
         state.role = role;
         state.slot = slot;
         state.name_hash = name;
-        state.branch = load_branch();
+        const SkillChoice choice = load_choice();
+        state.branch = choice.branch;
+        state.equipped_spell = choice.spell;
     }
     state.level = level;
     state.online = FIELD(BYTE, world, 0xb4) != 0 || FIELD(BYTE, gc, 0x8009b0) != 0;
@@ -201,6 +207,21 @@ static BOOL near_shop(void *world, Position player)
 
 #include "spells.h"
 
+/* The same native menu predicate releases Cube's cursor and disables gameplay input. */
+static BOOL game_ui_active(BYTE *gc)
+{
+    return ((WidgetVisible)AT(0x47f1d0))(gc);
+}
+
+static BOOL mod_owns_cast_key(void)
+{
+    BYTE *gc = controller();
+    if (!state.player || !gc || state.world != gc + 0x2e4 || state.online ||
+        state.player != FIELD(void *, state.world, 0xb8)) return FALSE;
+    const Spell *spell = current_spell();
+    return spell && state.level >= spell->unlock_level && !game_ui_active(gc);
+}
+
 /* Detect a foreground key press edge so holding a key triggers once. */
 static BOOL pressed(unsigned index, int key, BOOL foreground)
 {
@@ -215,25 +236,27 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
 {
     if (!select_character(world)) {
         InterlockedExchange(&pending_skill_click, 0);
+        InterlockedExchange(&pending_cast, 0);
         return;
     }
     const BOOL foreground = game_window && GetAncestor(GetForegroundWindow(), GA_ROOT) ==
                                              GetAncestor(game_window, GA_ROOT);
     const BOOL skills_open = native_skill_menu_open(controller());
-    const BOOL cast = pressed(0, VK_F7, foreground);
-    const BOOL first = pressed(1, VK_F9, foreground);
-    const BOOL second = pressed(2, VK_F10, foreground);
-    const BOOL reset = pressed(3, VK_F11, foreground);
-    const int click_branch = (int)InterlockedExchange(&pending_skill_click, 0);
-    const int choice = first ? 1 : second ? 2 : click_branch;
+    const BOOL cast = InterlockedExchange(&pending_cast, 0) != 0;
+    const BOOL first = pressed(0, VK_F9, foreground);
+    const BOOL second = pressed(1, VK_F10, foreground);
+    const BOOL reset = pressed(2, VK_F11, foreground);
+    const int selected = (int)InterlockedExchange(&pending_skill_click, 0);
+    const int action = first ? -1 : second ? -2 : selected;
     const DWORD now = GetTickCount();
     if (skills_open && foreground) {
         if (reset) {
             if (!state.branch) notify(L"No path selected.", now);
             else if (!near_shop(world, FIELD(Position, state.player, 0x10)))
                 notify(L"Reset your path near a town merchant.", now);
-            else if (save_branch(0)) {
+            else if (save_choice(0, 0)) {
                 state.branch = 0;
+                state.equipped_spell = 0;
                 memset(&combat, 0, sizeof(combat));
                 notify(L"Path reset.", now);
                 log_progress("branch reset");
@@ -241,25 +264,30 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
                 notify(L"Could not save your path.", now);
                 log_progress("reset write failed");
             }
-        } else if (choice && choice != state.branch) {
-            if (state.branch) notify(L"Reset your choice near a town merchant.", now);
-            else if (state.level < 5) notify(L"Choose a path at level 5.", now);
-            else if (save_branch(choice)) {
-                state.branch = choice;
-                notify(L"Path unlocked. F7 casts your spell.", now);
-                log_progress("branch saved");
-            } else {
-                notify(L"Could not save your path.", now);
-                log_progress("branch write failed");
+        } else if (action) {
+            const Spell *choice = action < 0 ? class_spell_at(state.role, -action, 0) :
+                                               class_spell_by_id(state.role, (unsigned)action);
+            if (choice && choice != current_spell()) {
+                const unsigned spell_id = choice == class_spell_at(state.role, choice->branch, 0) ? 0 : choice->id;
+                if (state.branch && state.branch != choice->branch)
+                    notify(L"Reset your path near a town merchant.", now);
+                else if (state.level < choice->unlock_level) notify(L"This spell needs a higher level.", now);
+                else if (save_choice(choice->branch, spell_id)) {
+                    state.branch = choice->branch;
+                    state.equipped_spell = spell_id;
+                    notify(L"Spell equipped in slot 4.", now);
+                    log_progress("spell equipped");
+                } else {
+                    notify(L"Could not save your spell.", now);
+                    log_progress("spell write failed");
+                }
             }
         }
     }
 
     if (!state.online) advance_spells(effects, drops, now);
-    if (!cast || skills_open) return;
-    if (state.online) { notify(L"Active spells are available in solo play.", now); log_progress("coop cast ignored"); return; }
-    if (state.level < 5 || !state.branch) return;
-    if (state.branch > 2 || pending(now, state.ready_at) || FIELD(float, state.player, 0x16c) <= 0 ||
+    if (!cast || !foreground || !mod_owns_cast_key()) return;
+    if (pending(now, state.ready_at) || FIELD(float, state.player, 0x16c) <= 0 ||
         FIELD(int, state.player, 0x12c) > 0) return;
     const Spell *spell = current_spell();
     if (spell->cast(effects, drops, now)) {
@@ -333,8 +361,10 @@ static BOOL install(void)
         !same_call(AT(0x4c874a), AT(0x627216))) return FALSE;
     // The native menu button, X handler, and cursor check must refer to the same skills flag.
     const BYTE skills_flag_check[] = {0x80, 0xba, 0xf1, 0x08, 0x80, 0x00, 0x00};
+    const BYTE ui_check_start[] = {0x8b, 0xd1, 0x8b, 0x82, 0x14, 0x0a, 0x80, 0x00};
     if (!same_call(AT(0x47e7d1), AT(0x488c70)) || !same_call(AT(0x47b805), AT(0x488c70)) ||
-        memcmp(AT(0x47f203), skills_flag_check, sizeof(skills_flag_check))) return FALSE;
+        memcmp(AT(0x47f203), skills_flag_check, sizeof(skills_flag_check)) ||
+        memcmp(AT(0x47f1d0), ui_check_start, sizeof(ui_check_start))) return FALSE;
     const BYTE particle_list[] = {0x8d, 0xb7, 0x40, 0x07, 0x80, 0x00};
     if (!same_call(AT(0x495327), AT(0x465de0)) || !same_call(AT(0x49555f), AT(0x4869d0)) ||
         memcmp(AT(0x495f25), particle_list, sizeof(particle_list))) return FALSE;
