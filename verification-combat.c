@@ -189,6 +189,11 @@ int main(void)
     assert(skill_panel_contains(595, 224, 1280, 720, 1.0f));
     assert(!skill_panel_contains(100, 224, 1280, 720, 1.0f));
     assert(!skill_panel_contains(595, 224, 1280, 720, 0.0f));
+    assert(!skill_mouse_button_offset(0));
+    assert(!skill_mouse_button_offset(8));
+    assert(skill_mouse_button_offset(12));
+    assert(skill_mouse_button_offset(15));
+    assert(!skill_mouse_button_offset(16));
     FIELD(uint32_t, gc, 0x800874) = 2;
     assert(!frontend_visible(gc, widget_visible));
     FIELD(uint32_t, gc, 0x800888) = 1;

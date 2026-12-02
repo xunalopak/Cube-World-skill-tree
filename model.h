@@ -26,6 +26,12 @@ static int skill_branch_at(int x, int y, int client_width, int client_height, fl
     return 0;
 }
 
+/* DirectInput mouse button offsets follow the three movement fields. */
+static BOOL skill_mouse_button_offset(DWORD offset)
+{
+    return offset >= 12 && offset < 16;
+}
+
 #pragma pack(push, 4)
 typedef struct {
     uint64_t source, target;

@@ -418,14 +418,21 @@ static HRESULT WINAPI filtered_mouse_state(void *device, DWORD size, void *data)
 {
     HRESULT result = game_get_mouse_state(device, size, data);
     if (SUCCEEDED(result) && data && size == 16 && InterlockedCompareExchange(&panel_input_open, 0, 0))
-        memset(data, 0, size);
+        memset((BYTE *)data + 12, 0, 4);
     return result;
 }
 
 static HRESULT WINAPI filtered_mouse_data(void *device, DWORD size, void *data, DWORD *count, DWORD flags)
 {
     HRESULT result = game_get_mouse_data(device, size, data, count, flags);
-    if (SUCCEEDED(result) && count && InterlockedCompareExchange(&panel_input_open, 0, 0)) *count = 0;
+    if (SUCCEEDED(result) && data && count && size == sizeof(InputEvent) &&
+        InterlockedCompareExchange(&panel_input_open, 0, 0)) {
+        InputEvent *events = data;
+        DWORD kept = 0;
+        for (DWORD i = 0; i < *count; ++i)
+            if (!skill_mouse_button_offset(events[i].offset)) events[kept++] = events[i];
+        *count = kept;
+    }
     return result;
 }
 
