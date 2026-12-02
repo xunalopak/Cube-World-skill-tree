@@ -233,22 +233,22 @@ static int paint_panel(HDC dc, DWORD now)
     if (state.branch >= 1 && state.branch <= 2 && state.level >= 5) {
         const Spell *spell = current_spell();
         if (pending(now, state.ready_at)) {
-            wsprintfW(text, L"F7 %s  ·  Cooldown %lu s       X Skill Tree", spell->name,
+            wsprintfW(text, L"F7 %s  ·  Cooldown %lu s", spell->name,
                       (state.ready_at - now + 999) / 1000);
             line(dc, 12, 8, gray, text);
         } else {
             const wchar_t *prompt = spell->cast == riposte && !pending(now, state.block_until) ?
                                     L"Block an attack" : L"Ready";
-            wsprintfW(text, L"F7 %s  ·  %s       X Skill Tree", spell->name, prompt);
+            wsprintfW(text, L"F7 %s  ·  %s", spell->name, prompt);
             line(dc, 12, 8, white, text);
         }
-    } else line(dc, 12, 8, gray, L"X Skill Tree");
+    }
     if (pending(now, state.message_until)) line(dc, 12, 29, amber, state.message);
     else if (pending(now, combat.banner_until)) line(dc, 12, 29, amber, L"Banner active");
     else if (pending(now, combat.trap_until)) line(dc, 12, 29, amber, L"Root Trap placed");
     else if (pending(now, combat.shields[0].until) || pending(now, combat.shields[1].until))
         line(dc, 12, 29, amber, L"Protective Prism active");
-    else return 38;
+    else return state.branch >= 1 && state.branch <= 2 && state.level >= 5 ? 38 : 0;
     return 56;
 }
 
