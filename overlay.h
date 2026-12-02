@@ -1,10 +1,9 @@
 typedef struct { int x, y; } SkillIcon;
-static const SkillIcon class_icons[] = {{0, 0}, {2, 0}, {0, 1}, {2, 1}};
 static const SkillIcon subclass_icons[4][2] = {
     {{0, 0}, {1, 0}}, {{2, 0}, {3, 0}}, {{0, 1}, {1, 1}}, {{2, 1}, {3, 1}}
 };
 static const SkillIcon spell_icons[4][2] = {
-    {{0, 2}, {0, 3}}, {{1, 2}, {1, 3}}, {{2, 2}, {2, 3}}, {{3, 2}, {3, 3}}
+    {{0, 2}, {1, 2}}, {{2, 2}, {3, 2}}, {{0, 3}, {1, 3}}, {{2, 3}, {3, 3}}
 };
 static HBITMAP skill_atlas;
 static WNDPROC previous_window_proc;
@@ -77,13 +76,6 @@ static void line(HDC dc, int left, int top, COLORREF color, const wchar_t *text)
     TextOutW(dc, left, top, text, (int)wcslen(text));
 }
 
-/* Wrap descriptions inside their card column so long upgrades stay readable. */
-static void paragraph(HDC dc, RECT bounds, COLORREF color, const wchar_t *text)
-{
-    SetTextColor(dc, color);
-    DrawTextW(dc, text, -1, &bounds, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
-}
-
 /* Load the generated atlas beside the test executable and draw one icon cell. */
 static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
 {
@@ -93,7 +85,7 @@ static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
         if (length && length < ELEMENTS(path) - 24) {
             wchar_t *end = wcsrchr(path, L'\\');
             if (end) {
-                wcscpy(end + 1, L"assets\\skill-icons-v2.bmp");
+                wcscpy(end + 1, L"assets\\skill-icons-pixel.bmp");
                 skill_atlas = (HBITMAP)LoadImageW(NULL, path, IMAGE_BITMAP, 0, 0,
                                                   LR_LOADFROMFILE | LR_CREATEDIBSECTION);
             }
@@ -108,7 +100,52 @@ static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
     DeleteDC(source);
 }
 
-/* Draw the two connected branch paths, level gates, and unlock states. */
+static void fill_color(HDC dc, RECT bounds, COLORREF color)
+{
+    HBRUSH brush = CreateSolidBrush(color);
+    if (brush) { FillRect(dc, &bounds, brush); DeleteObject(brush); }
+}
+
+/* Add the black edge used by Cube World's pixel-style menu labels. */
+static void pixel_line(HDC dc, int x, int y, COLORREF color, const wchar_t *text)
+{
+    int length = (int)wcslen(text);
+    SetTextColor(dc, RGB(0, 0, 0));
+    TextOutW(dc, x + 1, y + 1, text, length);
+    SetTextColor(dc, color);
+    TextOutW(dc, x, y, text, length);
+}
+
+static void pixel_paragraph(HDC dc, RECT bounds, COLORREF color, const wchar_t *text)
+{
+    RECT shadow = bounds;
+    OffsetRect(&shadow, 1, 1);
+    SetTextColor(dc, RGB(0, 0, 0));
+    DrawTextW(dc, text, -1, &shadow, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    SetTextColor(dc, color);
+    DrawTextW(dc, text, -1, &bounds, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+}
+
+static void pixel_centered(HDC dc, RECT bounds, COLORREF color, const wchar_t *text, UINT flags)
+{
+    RECT shadow = bounds;
+    OffsetRect(&shadow, 1, 1);
+    SetTextColor(dc, RGB(0, 0, 0));
+    DrawTextW(dc, text, -1, &shadow, flags);
+    SetTextColor(dc, color);
+    DrawTextW(dc, text, -1, &bounds, flags);
+}
+
+static void draw_node(HDC dc, SkillIcon icon, int x, int y, int size, BOOL selected, BOOL locked)
+{
+    RECT frame = {x - 3, y - 3, x + size + 3, y + size + 3};
+    fill_color(dc, frame, RGB(0, 0, 0));
+    RECT edge = {x - 2, y - 2, x + size + 2, y + size + 2};
+    fill_color(dc, edge, selected ? RGB(40, 67, 255) : locked ? RGB(115, 115, 115) : RGB(220, 224, 220));
+    draw_skill_icon(dc, icon, x, y, size);
+}
+
+/* Reuse the native X menu proportions, frame colors, and pixel-like labels. */
 static int paint_skill_tree(HDC dc, DWORD now)
 {
     static const wchar_t *roles[] = {L"", L"WARRIOR", L"RANGER", L"MAGE", L"ROGUE"};
@@ -116,63 +153,51 @@ static int paint_skill_tree(HDC dc, DWORD now)
         {L"VANGUARD", L"BANNER KNIGHT"}, {L"MARKSMAN", L"TRAPPER"},
         {L"STORMCALLER", L"SPELLGUARD"}, {L"SHADOWBLADE", L"SABOTEUR"}
     };
-    const COLORREF gold = RGB(246, 190, 88), white = RGB(242, 240, 229);
-    const COLORREF muted = RGB(160, 169, 180), green = RGB(130, 212, 125);
-    wchar_t text[150];
-    HBRUSH panel = CreateSolidBrush(RGB(31, 35, 44));
-    RECT body = {8, 8, PANEL_WIDTH - 8, PANEL_HEIGHT - 8};
-    FillRect(dc, &body, panel);
-    DeleteObject(panel);
-    HBRUSH header = CreateSolidBrush(RGB(46, 49, 56));
-    RECT titlebar = {8, 8, PANEL_WIDTH - 8, 62};
-    FillRect(dc, &titlebar, header);
-    DeleteObject(header);
-    draw_skill_icon(dc, class_icons[state.role - 1], 24, 15, 42);
-    wsprintfW(text, L"%s  /  SKILL PATHS", roles[state.role]);
-    line(dc, 78, 20, gold, text);
-    wsprintfW(text, L"LEVEL %d     %s", state.level,
-              state.branch ? L"ONE PATH SELECTED" : L"CHOOSE ONE PATH");
-    line(dc, 78, 40, muted, text);
-    line(dc, 706, 27, muted, L"F8  CLOSE");
-    line(dc, 30, 82, muted, L"REQUIREMENT");
-    line(dc, 225, 82, muted, L"ACTIVE SKILL");
-    line(dc, 612, 82, muted, L"LEVEL 10 UPGRADE");
-    line(dc, 767, 82, muted, L"STATE");
+    const COLORREF white = RGB(245, 245, 242), cyan = RGB(64, 226, 255);
+    const COLORREF muted = RGB(182, 191, 170), gold = RGB(255, 215, 72);
+    RECT outer = {6, 10, 319, 481}, white_edge = {9, 13, 316, 478};
+    RECT dark_edge = {12, 16, 313, 475}, body = {15, 19, 310, 472};
+    fill_color(dc, outer, RGB(0, 0, 0));
+    fill_color(dc, white_edge, RGB(220, 225, 220));
+    fill_color(dc, dark_edge, RGB(0, 0, 0));
+    fill_color(dc, body, RGB(17, 55, 19));
+    pixel_line(dc, 21, 20, white, L"SKILLS");
+    pixel_line(dc, 21, 40, cyan, state.branch ? L"ONE PATH SELECTED" : L"CHOOSE A PATH");
+    pixel_line(dc, 248, 20, white, L"X CLOSE");
+    wchar_t level[48];
+    wsprintfW(level, L"%s  LV %d", roles[state.role], state.level);
+    pixel_line(dc, 21, 57, muted, level);
     for (int branch = 0; branch < 2; ++branch) {
-        const int row = 105 + branch * 158;
         const Spell *spell = &spells[state.role - 1][branch];
         const BOOL selected = state.branch == branch + 1;
         const BOOL unlocked = state.level >= 5;
-        const COLORREF accent = selected ? gold : unlocked ? green : muted;
-        HBRUSH card = CreateSolidBrush(selected ? RGB(62, 54, 39) : RGB(39, 43, 52));
-        RECT card_rect = {20, row, PANEL_WIDTH - 20, row + 143};
-        FillRect(dc, &card_rect, card);
-        DeleteObject(card);
-        Rectangle(dc, 21, row + 1, PANEL_WIDTH - 21, row + 142);
-        line(dc, 34, row + 25, accent, paths[state.role - 1][branch]);
-        line(dc, 32, row + 21, unlocked ? green : muted, L"LEVEL 5");
-        line(dc, 29, row + 42, selected ? gold : white, paths[state.role - 1][branch]);
-        draw_skill_icon(dc, subclass_icons[state.role - 1][branch], 35, row + 67, 60);
-        draw_skill_icon(dc, spell_icons[state.role - 1][branch], 137, row + 31, 78);
-        line(dc, 225, row + 22, selected ? gold : white, spell->name);
-        RECT effect = {225, row + 46, 479, row + 99};
-        paragraph(dc, effect, muted, spell->effect);
-        line(dc, 225, row + 111, muted, L"ACTIVE  /  F7 TO CAST");
-        MoveToEx(dc, 493, row + 72, NULL);
-        LineTo(dc, 585, row + 72);
-        Ellipse(dc, 579, row + 66, 591, row + 78);
-        line(dc, 599, row + 56, state.level >= 10 && selected ? green : muted,
-             selected && state.level >= 10 ? L"UNLOCKED" : L"LEVEL 10");
-        RECT upgrade = {599, row + 81, 756, row + 133};
-        paragraph(dc, upgrade, muted, spell->upgrade);
-        line(dc, 771, row + 62, selected ? gold : unlocked ? green : muted,
-             selected ? L"SELECTED" : !unlocked ? L"LOCKED" :
-             state.branch ? L"RESET IN TOWN" : L"AVAILABLE");
-        if (unlocked && !state.branch) line(dc, 771, row + 83, muted, branch ? L"F10" : L"F9");
+        const int x = branch ? 135 : 63;
+        draw_node(dc, subclass_icons[state.role - 1][branch], x, 84, 48, selected, !unlocked);
+        RECT path_bounds = {branch ? 122 : 24, 140, branch ? 207 : 115, 164};
+        pixel_centered(dc, path_bounds, selected ? gold : white, paths[state.role - 1][branch],
+                       DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        RECT spell_name = {branch ? 122 : 24, 164, branch ? 207 : 115, 184};
+        pixel_centered(dc, spell_name, unlocked ? cyan : muted, spell->name,
+                       DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
     }
-    if (pending(now, state.message_until)) line(dc, 32, 428, gold, state.message);
-    else if (state.online) line(dc, 32, 428, gold, L"Active skills are available in solo play.");
-    line(dc, 32, 451, muted, L"Click a path or press F9 / F10     ·     F11 resets near a town merchant");
+    fill_color(dc, (RECT){20, 188, 305, 190}, RGB(0, 0, 0));
+    pixel_line(dc, 21, 196, white, L"LEVEL 5 SPELL");
+    const int selected = state.branch == 2 ? 1 : 0;
+    const Spell *spell = &spells[state.role - 1][selected];
+    const BOOL unlocked = state.level >= 5;
+    draw_node(dc, spell_icons[state.role - 1][selected], 24, 215, 48, state.branch != 0, !unlocked);
+    pixel_line(dc, 86, 215, unlocked ? cyan : muted, spell->name);
+    RECT effect = {86, 234, 301, 273};
+    pixel_paragraph(dc, effect, white, spell->effect);
+    pixel_line(dc, 21, 285, white, L"LEVEL 10 UPGRADE");
+    draw_node(dc, spell_icons[state.role - 1][selected], 24, 304, 48,
+              state.branch != 0 && state.level >= 10, state.level < 10);
+    RECT upgrade = {86, 306, 301, 360};
+    pixel_paragraph(dc, upgrade, state.level >= 10 ? white : muted, spell->upgrade);
+    if (pending(now, state.message_until)) pixel_line(dc, 21, 400, gold, state.message);
+    else if (state.online) pixel_line(dc, 21, 400, gold, L"SPELLS WORK IN SOLO PLAY");
+    pixel_line(dc, 21, 430, muted, L"CLICK A BRANCH  /  F9 OR F10");
+    pixel_line(dc, 21, 450, muted, L"F11 RESET NEAR A TOWN MERCHANT");
     return PANEL_HEIGHT;
 }
 
@@ -189,16 +214,16 @@ static int paint_panel(HDC dc, DWORD now)
     if (state.branch >= 1 && state.branch <= 2 && state.level >= 5) {
         const Spell *spell = current_spell();
         if (pending(now, state.ready_at)) {
-            wsprintfW(text, L"F7 %s  ·  Cooldown %lu s       F8 Skill Tree", spell->name,
+            wsprintfW(text, L"F7 %s  ·  Cooldown %lu s       X Skill Tree", spell->name,
                       (state.ready_at - now + 999) / 1000);
             line(dc, 12, 8, gray, text);
         } else {
             const wchar_t *prompt = spell->cast == riposte && !pending(now, state.block_until) ?
                                     L"Block an attack" : L"Ready";
-            wsprintfW(text, L"F7 %s  ·  %s       F8 Skill Tree", spell->name, prompt);
+            wsprintfW(text, L"F7 %s  ·  %s       X Skill Tree", spell->name, prompt);
             line(dc, 12, 8, white, text);
         }
-    } else line(dc, 12, 8, gray, L"F8 Skill Tree");
+    } else line(dc, 12, 8, gray, L"X Skill Tree");
     if (pending(now, state.message_until)) line(dc, 12, 29, amber, state.message);
     else if (pending(now, combat.banner_until)) line(dc, 12, 29, amber, L"Banner active");
     else if (pending(now, combat.trap_until)) line(dc, 12, 29, amber, L"Root Trap placed");
@@ -236,9 +261,9 @@ static void render_panel(IDirect3DDevice9 *device)
     HDC dc = CreateCompatibleDC(NULL);
     uint32_t *pixels = NULL;
     HBITMAP bitmap = dc ? CreateDIBSection(dc, &bitmap_info, DIB_RGB_COLORS, (void **)&pixels, NULL, 0) : NULL;
-    HFONT font = bitmap ? CreateFontW(-17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                      OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                                      DEFAULT_PITCH, L"Segoe UI") : NULL;
+    HFONT font = bitmap ? CreateFontW(-11, 0, 0, 0, FW_HEAVY, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                      OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY,
+                                      DEFAULT_PITCH, L"Arial Black") : NULL;
     if (!font) {
         if (bitmap) DeleteObject(bitmap);
         if (dc) DeleteDC(dc);
@@ -261,7 +286,8 @@ static void render_panel(IDirect3DDevice9 *device)
             for (int y = 0; y < height; ++y) {
                 uint32_t *row = (uint32_t *)((BYTE *)lock.pBits + y * lock.Pitch);
                 for (int x = 0; x < PANEL_WIDTH; ++x)
-                    row[x] = pixels[y * PANEL_WIDTH + x] | 0xeb000000u;
+                    row[x] = pixels[y * PANEL_WIDTH + x] |
+                             (x >= 6 && x < 319 && y >= 10 && y < 481 ? 0xff000000u : 0);
             }
             IDirect3DTexture9_UnlockRect(texture, 0);
             IDirect3DStateBlock9 *restore = NULL;

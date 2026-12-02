@@ -1,5 +1,5 @@
 typedef struct { int64_t x, y, z; } Position;
-enum { PANEL_WIDTH = 920, PANEL_HEIGHT = 480 };
+enum { PANEL_WIDTH = 325, PANEL_HEIGHT = 491 };
 
 /* Map client mouse coordinates to the selected branch card at the rendered scale. */
 static int skill_branch_at(int x, int y, int client_width, int client_height, float scale)
@@ -9,9 +9,9 @@ static int skill_branch_at(int x, int y, int client_width, int client_height, fl
     const int top = (client_height - (int)(PANEL_HEIGHT * scale)) / 2;
     const int panel_x = (int)((x - left) / scale);
     const int panel_y = (int)((y - top) / scale);
-    if (panel_x < 20 || panel_x >= PANEL_WIDTH - 20) return 0;
-    if (panel_y >= 105 && panel_y < 248) return 1;
-    if (panel_y >= 263 && panel_y < 406) return 2;
+    if (panel_y < 72 || panel_y >= 186) return 0;
+    if (panel_x >= 24 && panel_x < 115) return 1;
+    if (panel_x >= 122 && panel_x < 207) return 2;
     return 0;
 }
 
@@ -64,4 +64,12 @@ static BOOL frontend_visible(const BYTE *controller, WidgetVisible visible)
         if (widget && visible((void *)(uintptr_t)widget)) return TRUE;
     }
     return FALSE;
+}
+
+/* The native X menu owns this widget in the game controller. */
+static BOOL skill_menu_visible(const BYTE *controller, WidgetVisible visible)
+{
+    uint32_t widget;
+    memcpy(&widget, controller + 0x80090c, sizeof(widget));
+    return widget && visible((void *)(uintptr_t)widget);
 }

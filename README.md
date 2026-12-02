@@ -18,7 +18,7 @@ Choose one of the prepared characters and the **Training** world. **N5** profile
 
 | Key | Action |
 | --- | --- |
-| F8 | Open or close the skill tree. |
+| X | Open or close Cube World's native skills menu. Its skill panel is visually replaced by the custom branch tree while open. |
 | F9 / F10 | Choose a branch at level 5 or above. |
 | Mouse click | Select a branch card. |
 | F11 | Reset the choice near a town merchant while the tree is open. |
@@ -30,9 +30,9 @@ The interface displays each spell, its level requirement, upgrade, and unlock st
 
 The build requires `clang`, `lld-link`, 32-bit Wine headers and import libraries, Python 3, and `flock`. Set `WINE_INCLUDE_DIR` and `WINE_PE32_LIB_DIR` if Wine is installed elsewhere.
 
-`build.sh` produces `build/ArbreAlpha.dll`. `prepare-test.sh` verifies the original executable, adds eight ready-to-test characters to the isolated test saves, copies `assets/skill-icons-v2.bmp`, and installs the DLL as `dinput8.dll`. The test copy uses its own saves and Wine prefix. At load time, the DLL forwards DirectInput calls to Wine's system library.
+`build.sh` produces `build/ArbreAlpha.dll`. `prepare-test.sh` verifies the original executable, adds eight ready-to-test characters to the isolated test saves, copies `assets/skill-icons-pixel.bmp`, and installs the DLL as `dinput8.dll`. The test copy uses its own saves and Wine prefix. At load time, the DLL forwards DirectInput calls to Wine's system library.
 
-For manual installation, place the DLL as `dinput8.dll` beside a **copy** of `Cube.exe`, copy the `assets/skill-icons-v2.bmp` atlas beside it, and launch with `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. Character paths are stored in `Save/ArbreAlpha-*.txt` beside the game executable.
+For manual installation, place the DLL as `dinput8.dll` beside a **copy** of `Cube.exe`, copy `skill-icons-pixel.bmp` into an `assets` folder beside it, and launch with `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. Character paths are stored in `Save/ArbreAlpha-*.txt` beside the game executable.
 
 ## Test the spells
 
@@ -43,7 +43,7 @@ cc -std=c17 -O2 -Wall -Wextra -Werror verification-combat.c -lm -o /tmp/cw-alpha
 /tmp/cw-alpha-verification
 ```
 
-For an in-game check, select **Warrior N5**, enter solo play, press F8, and choose the first branch with F9 or its card. Close F8, block an attack, then press F7 within two seconds. Riposte should push the attacker back and deal an impact. Load the same character again to check that the choice persists. Near a town merchant, press F11 while the tree is open to reset the choice, then select Banner.
+For an in-game check, select **Warrior N5**, enter solo play, press X, and choose the first branch with F9 or its card. Close X, block an attack, then press F7 within two seconds. Riposte should push the attacker back and deal an impact. Load the same character again to check that the choice persists. Near a town merchant, press F11 while the tree is open to reset the choice, then select Banner.
 
 Check that Shadow Step moves behind its target when the path is clear, Blind Powder interrupts nearby enemies, Piercing Shot hits enemies along a line, Root Trap immobilizes its first trigger, Chain Lightning bounces between targets, and Prism absorbs incoming damage.
 

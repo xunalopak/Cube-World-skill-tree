@@ -220,17 +220,15 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     if (!select_character(world)) return;
     const BOOL foreground = game_window && GetAncestor(GetForegroundWindow(), GA_ROOT) ==
                                              GetAncestor(game_window, GA_ROOT);
-    const BOOL toggle = pressed(0, VK_F8, foreground);
+    BYTE *gc = controller();
+    state.open = gc && skill_menu_visible(gc, (WidgetVisible)AT(0x47fa10));
+    InterlockedExchange(&panel_input_open, state.open);
     const BOOL cast = pressed(1, VK_F7, foreground);
     const BOOL first = pressed(2, VK_F9, foreground);
     const BOOL second = pressed(3, VK_F10, foreground);
     const BOOL reset = pressed(4, VK_F11, foreground);
     const int click_branch = (int)InterlockedExchange(&pending_skill_click, 0);
     const DWORD now = GetTickCount();
-    if (toggle) {
-        state.open = !state.open;
-        InterlockedExchange(&panel_input_open, state.open);
-    }
     if (state.open && (first || second || reset || click_branch)) {
         state.in_town = near_shop(world, FIELD(Position, state.player, 0x10));
         if (reset) {
@@ -259,7 +257,7 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     if (!state.online) advance_spells(effects, drops, now);
     if (!cast || state.open) return;
     if (state.online) { notify(L"Active spells are available in solo play.", now); log_progress("coop cast ignored"); return; }
-    if (state.level < 5 || !state.branch) { notify(L"Open the skill tree with F8 to unlock a spell.", now); return; }
+    if (state.level < 5 || !state.branch) { notify(L"Open the skill tree with X to unlock a spell.", now); return; }
     if (state.branch > 2 || pending(now, state.ready_at) || FIELD(float, state.player, 0x16c) <= 0 ||
         FIELD(int, state.player, 0x12c) > 0) return;
     const Spell *spell = current_spell();

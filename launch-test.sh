@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 CDPATH= cd -- "$(dirname -- "$0")/test-copy"
-if [[ ../build/ArbreAlpha.dll -nt dinput8.dll || ../assets/skill-icons-v2.bmp -nt assets/skill-icons-v2.bmp ]]; then
+if [[ ../build/ArbreAlpha.dll -nt dinput8.dll || ../assets/skill-icons-pixel.bmp -nt assets/skill-icons-pixel.bmp ]]; then
     ../prepare-test.sh
 fi
 exec 9> .verrou

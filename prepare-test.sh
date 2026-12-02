@@ -23,7 +23,8 @@ if [ "$#" -gt 0 ] || [ ! -f "$test_dir/Cube.exe" ]; then
     )
 fi
 mkdir -p "$test_dir/assets"
-cp -- "$mod_dir/assets/skill-icons-v2.bmp" "$test_dir/assets/skill-icons-v2.bmp"
+rm -f -- "$test_dir/assets/skill-icons-v2.bmp"
+cp -- "$mod_dir/assets/skill-icons-pixel.bmp" "$test_dir/assets/skill-icons-pixel.bmp"
 (cd "$test_dir" && verify_cube)
 python3 "$mod_dir/test-characters.py" "$test_dir/Save"
 staged=$(mktemp "$test_dir/dinput8.dll.XXXXXX")
