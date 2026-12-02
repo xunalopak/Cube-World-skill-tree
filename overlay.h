@@ -1,10 +1,16 @@
-enum { PANEL_WIDTH = 512, PANEL_HEIGHT = 256 };
+typedef struct { int x, y; } SkillIcon;
+static const SkillIcon class_icons[] = {{0, 0}, {2, 1}, {1, 2}, {3, 0}};
+static const SkillIcon spell_icons[4][2] = {
+    {{1, 0}, {2, 0}}, {{3, 1}, {0, 2}}, {{2, 2}, {3, 2}}, {{0, 1}, {1, 1}}
+};
+static HBITMAP skill_atlas;
 
 static IDirect3D9 *(WINAPI *game_create_d3d)(UINT);
 static HRESULT (WINAPI *game_create_device)(IDirect3D9 *, UINT, D3DDEVTYPE, HWND, DWORD,
                                            D3DPRESENT_PARAMETERS *, IDirect3DDevice9 **);
 static HRESULT (WINAPI *game_end_scene)(IDirect3DDevice9 *);
 
+/* Replace a Direct3D vtable entry while preserving its original pointer. */
 static BOOL replace_pointer(void **address, void *replacement, void **original)
 {
     DWORD previous;
@@ -16,10 +22,98 @@ static BOOL replace_pointer(void **address, void *replacement, void **original)
     return TRUE;
 }
 
+/* Draw one line of Unicode interface text into the panel bitmap. */
 static void line(HDC dc, int left, int top, COLORREF color, const wchar_t *text)
 {
     SetTextColor(dc, color);
     TextOutW(dc, left, top, text, (int)wcslen(text));
+}
+
+/* Load the generated atlas beside the test executable and draw one icon cell. */
+static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
+{
+    if (!skill_atlas) {
+        wchar_t path[MAX_PATH];
+        DWORD length = GetModuleFileNameW(NULL, path, ELEMENTS(path));
+        if (length && length < ELEMENTS(path) - 24) {
+            wchar_t *end = wcsrchr(path, L'\\');
+            if (end) {
+                wcscpy(end + 1, L"assets\\skill-icons.bmp");
+                skill_atlas = (HBITMAP)LoadImageW(NULL, path, IMAGE_BITMAP, 0, 0,
+                                                  LR_LOADFROMFILE | LR_CREATEDIBSECTION);
+            }
+        }
+    }
+    if (!skill_atlas) return;
+    HDC source = CreateCompatibleDC(dc);
+    if (!source) return;
+    HGDIOBJ previous = SelectObject(source, skill_atlas);
+    StretchBlt(dc, x, y, size, size, source, icon.x * 313, icon.y * 418, 313, 418, SRCCOPY);
+    SelectObject(source, previous);
+    DeleteDC(source);
+}
+
+/* Draw the two connected branch paths, level gates, and unlock states. */
+static int paint_skill_tree(HDC dc, DWORD now)
+{
+    static const wchar_t *roles[] = {L"", L"WARRIOR", L"RANGER", L"MAGE", L"ROGUE"};
+    const COLORREF gold = RGB(246, 190, 88), white = RGB(242, 240, 229);
+    const COLORREF muted = RGB(160, 169, 180), green = RGB(130, 212, 125);
+    wchar_t text[150];
+    HBRUSH panel = CreateSolidBrush(RGB(31, 35, 44));
+    RECT body = {8, 8, PANEL_WIDTH - 8, PANEL_HEIGHT - 8};
+    FillRect(dc, &body, panel);
+    DeleteObject(panel);
+    HBRUSH header = CreateSolidBrush(RGB(46, 49, 56));
+    RECT titlebar = {8, 8, PANEL_WIDTH - 8, 62};
+    FillRect(dc, &titlebar, header);
+    DeleteObject(header);
+    draw_skill_icon(dc, class_icons[state.role - 1], 24, 15, 42);
+    wsprintfW(text, L"%s  /  SKILL PATHS", roles[state.role]);
+    line(dc, 78, 20, gold, text);
+    wsprintfW(text, L"LEVEL %d     %s", state.level,
+              state.branch ? L"ONE PATH SELECTED" : L"CHOOSE ONE PATH");
+    line(dc, 78, 40, muted, text);
+    line(dc, 706, 27, muted, L"F8  CLOSE");
+    line(dc, 30, 82, muted, L"REQUIREMENT");
+    line(dc, 157, 82, muted, L"ACTIVE SKILL");
+    line(dc, 612, 82, muted, L"LEVEL 10 UPGRADE");
+    line(dc, 767, 82, muted, L"STATE");
+    for (int branch = 0; branch < 2; ++branch) {
+        const int row = 105 + branch * 158;
+        const Spell *spell = &spells[state.role - 1][branch];
+        const BOOL selected = state.branch == branch + 1;
+        const BOOL unlocked = state.level >= 5;
+        const COLORREF accent = selected ? gold : unlocked ? green : muted;
+        HBRUSH card = CreateSolidBrush(selected ? RGB(62, 54, 39) : RGB(39, 43, 52));
+        RECT card_rect = {20, row, PANEL_WIDTH - 20, row + 143};
+        FillRect(dc, &card_rect, card);
+        DeleteObject(card);
+        Rectangle(dc, 21, row + 1, PANEL_WIDTH - 21, row + 142);
+        line(dc, 39, row + 25, accent, branch ? L"PATH  II" : L"PATH  I");
+        line(dc, 45, row + 67, unlocked ? green : muted, L"5");
+        MoveToEx(dc, 69, row + 72, NULL);
+        LineTo(dc, 126, row + 72);
+        Ellipse(dc, 120, row + 66, 132, row + 78);
+        draw_skill_icon(dc, spell_icons[state.role - 1][branch], 147, row + 19, 88);
+        line(dc, 248, row + 24, selected ? gold : white, spell->name);
+        line(dc, 248, row + 48, muted, spell->effect);
+        line(dc, 248, row + 76, muted, L"ACTIVE  /  F7 TO CAST");
+        MoveToEx(dc, 484, row + 72, NULL);
+        LineTo(dc, 593, row + 72);
+        Ellipse(dc, 587, row + 66, 599, row + 78);
+        line(dc, 606, row + 56, state.level >= 10 && selected ? green : muted,
+             selected && state.level >= 10 ? L"UNLOCKED" : L"LEVEL 10");
+        line(dc, 606, row + 81, muted, spell->upgrade);
+        line(dc, 771, row + 62, selected ? gold : unlocked ? green : muted,
+             selected ? L"SELECTED" : !unlocked ? L"LOCKED" :
+             state.branch ? L"RESET IN TOWN" : L"AVAILABLE");
+        if (unlocked && !state.branch) line(dc, 771, row + 83, muted, branch ? L"F10" : L"F9");
+    }
+    if (pending(now, state.message_until)) line(dc, 32, 428, gold, state.message);
+    else if (state.online) line(dc, 32, 428, gold, L"Active skills are available in solo play.");
+    line(dc, 32, 451, muted, L"Select a path with F9 or F10     ·     F11 resets near a town merchant");
+    return PANEL_HEIGHT;
 }
 
 static int paint_panel(HDC dc, DWORD now)
@@ -29,49 +123,32 @@ static int paint_panel(HDC dc, DWORD now)
     const COLORREF gray = RGB(174, 180, 191);
     wchar_t text[150];
     if (state.open) {
-        static const wchar_t *roles[] = {L"", L"Guerrier", L"Rôdeur", L"Mage", L"Voleur"};
-        wsprintfW(text, L"Arbre de compétences · %s niveau %d", roles[state.role], state.level);
-        line(dc, 16, 11, amber, text);
-        line(dc, 16, 43, gray, L"F8 Fermer   F9 / F10 Choisir   F11 Réinitialiser en ville");
-        for (int i = 0; i < 2; ++i) {
-            const Spell *spell = &spells[state.role - 1][i];
-            const BOOL chosen = state.branch == i + 1;
-            const wchar_t *availability = chosen ? L"choisi" : state.level < 5 ? L"verrouillé" :
-                                                      state.branch ? L"réinitialiser en ville" : L"disponible";
-            int top = 68 + 65 * i;
-            wsprintfW(text, L"F%d  %s · Niv. 5 · %s", 9 + i, spell->name, availability);
-            line(dc, 16, top, chosen ? amber : white, text);
-            line(dc, 16, top + 20, gray, spell->effect);
-            wsprintfW(text, L"Niv. 10%s · %s", chosen && state.level >= 10 ? L" (actif)" : L"", spell->upgrade);
-            line(dc, 16, top + 40, gray, text);
-        }
-        if (state.online) line(dc, 16, 202, amber, L"Les sorts sont actifs en solo.");
-        else if (pending(now, state.message_until)) line(dc, 16, 202, amber, state.message);
-        return 231;
+        return paint_skill_tree(dc, now);
     }
 
     if (state.branch >= 1 && state.branch <= 2 && state.level >= 5) {
         const Spell *spell = current_spell();
         if (pending(now, state.ready_at)) {
-            wsprintfW(text, L"F7 %s  ·  Recharge %lu s       F8 Arbre", spell->name,
+            wsprintfW(text, L"F7 %s  ·  Cooldown %lu s       F8 Skill Tree", spell->name,
                       (state.ready_at - now + 999) / 1000);
             line(dc, 12, 8, gray, text);
         } else {
             const wchar_t *prompt = spell->cast == riposte && !pending(now, state.block_until) ?
-                                    L"Bloquez une attaque" : L"Prêt";
+                                    L"Block an attack" : L"Ready";
             wsprintfW(text, L"F7 %s  ·  %s       F8 Arbre", spell->name, prompt);
             line(dc, 12, 8, white, text);
         }
-    } else line(dc, 12, 8, gray, L"F8 Arbre de compétences");
+    } else line(dc, 12, 8, gray, L"F8 Skill Tree");
     if (pending(now, state.message_until)) line(dc, 12, 29, amber, state.message);
-    else if (pending(now, combat.banner_until)) line(dc, 12, 29, amber, L"Bannière active");
-    else if (pending(now, combat.trap_until)) line(dc, 12, 29, amber, L"Piège posé");
+    else if (pending(now, combat.banner_until)) line(dc, 12, 29, amber, L"Banner active");
+    else if (pending(now, combat.trap_until)) line(dc, 12, 29, amber, L"Root Trap placed");
     else if (pending(now, combat.shields[0].until) || pending(now, combat.shields[1].until))
         line(dc, 12, 29, amber, L"Prisme protecteur actif");
     else return 38;
     return 56;
 }
 
+/* Rasterize the game overlay and draw it while restoring Direct3D state. */
 static void render_panel(IDirect3DDevice9 *device)
 {
     static BOOL panel_reported;
@@ -124,9 +201,9 @@ static void render_panel(IDirect3DDevice9 *device)
             IDirect3DTexture9_UnlockRect(texture, 0);
             IDirect3DStateBlock9 *restore = NULL;
             if (SUCCEEDED(IDirect3DDevice9_CreateStateBlock(device, D3DSBT_ALL, &restore))) {
-                float x = (float)viewport.X + 16.0f;
-                float y = (float)(viewport.Y + viewport.Height) - height - 76.0f;
-                float width = viewport.Width >= 544 ? PANEL_WIDTH : (float)viewport.Width - 32.0f;
+                float x = (float)viewport.X + ((float)viewport.Width - PANEL_WIDTH) * 0.5f;
+                float y = (float)viewport.Y + ((float)viewport.Height - height) * 0.5f;
+                float width = PANEL_WIDTH;
                 float v = (float)height / PANEL_HEIGHT;
                 struct { float x, y, z, rhw, u, v; } quad[] = {
                     {x, y, 0, 1, 0, 0}, {x + width, y, 0, 1, 1, 0},

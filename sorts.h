@@ -83,6 +83,7 @@ static BOOL ally(void *target)
 typedef struct { uint64_t id; float distance; } Candidate;
 
 /* Collect hostile targets in range, keeping a stable nearest-first order. */
+/* Collect hostile entities in range and sort them by distance. */
 static unsigned nearby(Position origin, float radius, float height, float aim_x, float aim_y,
                        BOOL use_ray, BOOL use_cone, const uint64_t *excluded, unsigned excluded_count,
                        Candidate *result, unsigned capacity)
@@ -134,6 +135,7 @@ static void *aim_enemy(float range, float height)
 }
 
 /* Publish an impact through the engine, apply it, and record observed results. */
+/* Submit an impact through the engine and apply it to the target. */
 static BOOL strike(void *target, void *effects, void *drops, float damage, int stun, int slow, float push)
 {
     if (!hostile(target)) return FALSE;
@@ -172,13 +174,13 @@ static BOOL strike(void *target, void *effects, void *drops, float damage, int s
 static BOOL riposte(void *effects, void *drops, DWORD now)
 {
     if (!pending(now, state.block_until)) {
-        notify(L"Bloquez une attaque avant de lancer Riposte.", now);
+        notify(L"Block an attack before casting Riposte.", now);
         return FALSE;
     }
     void *target = entity_with_id(state.world, state.blocker);
     if (!hostile(target) || !within(position_of(state.player), position_of(target), 12, 5) ||
         !visible(position_of(state.player), position_of(target))) {
-        notify(L"L'adversaire qui a été bloqué est hors de portée.", now);
+        notify(L"The blocked attacker is out of range.", now);
         return FALSE;
     }
     const BOOL improved = state.level >= 10;
@@ -376,6 +378,7 @@ static BOOL prism(void *effects, void *drops, DWORD now)
 }
 
 /* Refresh active spell visuals and detect enemies entering the root trap. */
+/* Refresh active spell visuals and update timed traps and shields. */
 static void advance_spells(void *effects, void *drops, DWORD now)
 {
     if (!pending(now, combat.particles_at)) {
@@ -399,7 +402,7 @@ static void advance_spells(void *effects, void *drops, DWORD now)
     Position origin = position_of(target);
     root_cage(origin, 4, 2500);
     strike(target, effects, drops, 0, 2500, 0, 0);
-    notify(L"Piège à racines déclenché.", now);
+    notify(L"Root Trap triggered.", now);
     log_progress("trap triggered by enemy");
     if (state.level >= 10) {
         Candidate others[4];
@@ -414,6 +417,7 @@ static void advance_spells(void *effects, void *drops, DWORD now)
 }
 
 /* Observe local solo hits to power blocks, ambush bonuses, banners, and shields. */
+/* Extend local hit handling with blocks, ambushes, banners, and shields. */
 static void __fastcall observe_hit(void *world, void *ignored, Hit *hit, void *effects, void *drops)
 {
     (void)ignored;
@@ -456,14 +460,14 @@ static void __fastcall observe_hit(void *world, void *ignored, Hit *hit, void *e
 
 /* Keep the original class order used by the game and map each class to two spells. */
 static const Spell spells[4][2] = {
-    {{L"Riposte", L"Après un blocage, frappe et repousse l'attaquant.", L"Repousse davantage et étourdit l'attaquant.", 6500, riposte},
-     {L"Bannière", L"Protège les alliés proches pendant 8 s.", L"Repousse les ennemis lors de la pose.", 22000, banner}},
-    {{L"Tir perforant", L"Transperce les ennemis alignés sur le tir.", L"Étourdit les cibles après la première.", 9000, piercing_shot},
-     {L"Piège à racines", L"Immobilise le premier ennemi qui approche.", L"Les racines se propagent aux ennemis proches.", 21000, root_trap}},
-    {{L"Arc électrique", L"L'éclair rebondit jusqu'à 3 ennemis.", L"Un rebond de plus et un étourdissement final.", 11000, chain_lightning},
-     {L"Prisme protecteur", L"Absorbe des dégâts pour toi ou l'allié visé.", L"Couvre un second allié ou renforce ton bouclier.", 20000, prism}},
-    {{L"Pas de l'ombre", L"Passe derrière l'ennemi visé si le chemin est libre.", L"Ta prochaine attaque contre lui est renforcée.", 12000, shadow_step},
-     {L"Poudre aveuglante", L"Interrompt les attaques des ennemis proches.", L"Ralentit aussi les ennemis touchés.", 17000, powder}},
+    {{L"Riposte", L"Counterattack and push back after a block.", L"Push farther and stun the attacker.", 6500, riposte},
+     {L"Banner", L"Protect nearby allies for 8 seconds.", L"Knock back enemies when placed.", 22000, banner}},
+    {{L"Piercing Shot", L"Pierce enemies along the arrow path.", L"Stun targets after the first hit.", 9000, piercing_shot},
+     {L"Root Trap", L"Root the first enemy that triggers it.", L"Roots spread to nearby enemies.", 21000, root_trap}},
+    {{L"Chain Lightning", L"Lightning bounces between up to 3 enemies.", L"Add one bounce and stun the final target.", 11000, chain_lightning},
+     {L"Protective Prism", L"Absorb damage for you or the targeted ally.", L"Shield another ally or strengthen your shield.", 20000, prism}},
+    {{L"Shadow Step", L"Blink behind the target if the path is clear.", L"Your next attack against the target is stronger.", 12000, shadow_step},
+     {L"Blind Powder", L"Interrupt nearby enemies.", L"Also slow affected enemies.", 17000, powder}},
 };
 
 /* Return the selected branch's spell for the active original class. */

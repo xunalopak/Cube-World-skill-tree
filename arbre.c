@@ -14,6 +14,7 @@
 #define ELEMENTS(array) (sizeof(array) / sizeof((array)[0]))
 
 int _fltused;
+enum { PANEL_WIDTH = 920, PANEL_HEIGHT = 480 };
 
 #include "model.h"
 
@@ -32,6 +33,7 @@ static PlayerState state;
 static BOOL pending(DWORD now, DWORD until) { return until && (LONG)(until - now) > 0; }
 static BYTE *controller(void) { return FIELD(BYTE *, AT(0x76b1c8), 0); }
 
+/* Write a compact, character-specific diagnostic to the Wine debug log. */
 static void log_progress(const char *event)
 {
     char message[160];
@@ -40,6 +42,7 @@ static void log_progress(const char *event)
     OutputDebugStringA(message);
 }
 
+/* Build the save path from the slot, class, and character-name fingerprint. */
 static void save_path(wchar_t *path, size_t count)
 {
     DWORD length = GetModuleFileNameW(NULL, path, (DWORD)count);
@@ -50,6 +53,7 @@ static void save_path(wchar_t *path, size_t count)
               (unsigned long)state.name_hash);
 }
 
+/* Load the saved branch, accepting only the three defined values. */
 static int load_branch(void)
 {
     wchar_t path[MAX_PATH];
@@ -65,6 +69,7 @@ static int load_branch(void)
     return ok && received == 1 && content[0] >= '0' && content[0] <= '2' ? content[0] - '0' : 0;
 }
 
+/* Atomically replace the selected-branch file to preserve character data. */
 static BOOL save_branch(int branch)
 {
     wchar_t path[MAX_PATH];
@@ -98,6 +103,7 @@ static uint32_t character_name(void *player)
     return value;
 }
 
+/* Clear cached player and combat state when the active world changes. */
 static void clear_character(void)
 {
     state.world = state.player = NULL;
@@ -106,6 +112,7 @@ static void clear_character(void)
     memset(&combat, 0, sizeof(combat));
 }
 
+/* Validate the local player and refresh per-character progression state. */
 static BOOL select_character(void *world)
 {
     BYTE *gc = controller();
@@ -146,6 +153,7 @@ static BOOL select_character(void *world)
     return TRUE;
 }
 
+/* Resolve an entity identifier through the game's entity tree. */
 static void *entity_with_id(void *world, uint64_t id)
 {
     BYTE *tree = (BYTE *)world + 4;
@@ -154,6 +162,7 @@ static void *entity_with_id(void *world, uint64_t id)
     return node && node != FIELD(void *, tree, 0) ? FIELD(void *, node, 0x18) : NULL;
 }
 
+/* Return whether this live entity is an enemy. */
 static BOOL hostile(void *entity)
 {
     return entity && entity != state.player && FIELD(BYTE, entity, 0x60) != 0 &&
@@ -169,6 +178,7 @@ static void displacement(Position from, Position to, float *x, float *y, float *
     *z = (float)(to.z - from.z) / 65536.0f;
 }
 
+/* Detect a nearby town merchant for the branch-reset requirement. */
 static BOOL near_shop(void *world, Position player)
 {
     void *head = FIELD(void *, world, 4);
@@ -191,6 +201,7 @@ static BOOL near_shop(void *world, Position player)
 
 #include "sorts.h"
 
+/* Detect a foreground key press edge so holding a key triggers once. */
 static BOOL pressed(unsigned index, int key, BOOL foreground)
 {
     const BOOL down = (GetAsyncKeyState(key) & 0x8000) != 0;
@@ -199,6 +210,7 @@ static BOOL pressed(unsigned index, int key, BOOL foreground)
     return edge;
 }
 
+/* Handle branch selection and cast input on each solo world tick. */
 __attribute__((used)) static void process_tick(void *world, void *effects, void *drops)
 {
     if (!select_character(world)) return;
@@ -209,37 +221,52 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     const BOOL first = pressed(2, VK_F9, foreground);
     const BOOL second = pressed(3, VK_F10, foreground);
     const BOOL reset = pressed(4, VK_F11, foreground);
+    POINT cursor;
+    RECT client;
+    const BOOL clicked = foreground && GetAsyncKeyState(VK_LBUTTON) & 0x8000;
+    const BOOL click_edge = clicked && !state.down[5];
+    state.down[5] = clicked;
+    int click_branch = 0;
+    if (click_edge && state.open && GetCursorPos(&cursor) && ScreenToClient(game_window, &cursor) &&
+        GetClientRect(game_window, &client)) {
+        int left = (client.right - client.left - PANEL_WIDTH) / 2;
+        int top = (client.bottom - client.top - PANEL_HEIGHT) / 2;
+        if (cursor.x >= left + 20 && cursor.x < left + PANEL_WIDTH - 20) {
+            if (cursor.y >= top + 105 && cursor.y < top + 248) click_branch = 1;
+            if (cursor.y >= top + 263 && cursor.y < top + 406) click_branch = 2;
+        }
+    }
     const DWORD now = GetTickCount();
     if (toggle) state.open = !state.open;
-    if (state.open && (first || second || reset)) {
+    if (state.open && (first || second || reset || click_branch)) {
         state.in_town = near_shop(world, FIELD(Position, state.player, 0x10));
         if (reset) {
-            if (!state.in_town) notify(L"Réinitialisation disponible près d'un marchand en ville.", now);
+            if (!state.in_town) notify(L"Reset near a town merchant.", now);
             else if (save_branch(0)) {
                 state.branch = 0;
                 memset(&combat, 0, sizeof(combat));
-                notify(L"Choix réinitialisé.", now);
+                notify(L"Path reset.", now);
                 log_progress("branch reset");
             } else {
-                notify(L"Impossible d'enregistrer le choix.", now);
+                notify(L"Could not save your path.", now);
                 log_progress("reset write failed");
             }
-        } else if (state.branch) notify(L"Réinitialisez le choix en ville pour changer de branche.", now);
-        else if (state.level < 5) notify(L"Le premier choix s'ouvre au niveau 5.", now);
-        else if (save_branch(first ? 1 : 2)) {
-            state.branch = first ? 1 : 2;
-            notify(L"Sort débloqué. Fermez l'arbre puis appuyez sur F7.", now);
+        } else if (state.branch) notify(L"Reset your choice near a town merchant.", now);
+        else if (state.level < 5) notify(L"Choose a path at level 5.", now);
+        else if (save_branch(first || click_branch == 1 ? 1 : 2)) {
+            state.branch = first || click_branch == 1 ? 1 : 2;
+            notify(L"Skill unlocked. Close the tree and press F7.", now);
             log_progress("branch saved");
         } else {
-            notify(L"Impossible d'enregistrer le choix.", now);
+            notify(L"Could not save your path.", now);
             log_progress("branch write failed");
         }
     }
 
     if (!state.online) advance_spells(effects, drops, now);
     if (!cast || state.open) return;
-    if (state.online) { notify(L"Sorts actifs en solo.", now); log_progress("coop cast ignored"); return; }
-    if (state.level < 5 || !state.branch) { notify(L"Débloquez votre sort avec F8.", now); return; }
+    if (state.online) { notify(L"Active spells are available in solo play.", now); log_progress("coop cast ignored"); return; }
+    if (state.level < 5 || !state.branch) { notify(L"Open the skill tree with F8 to unlock a spell.", now); return; }
     if (state.branch > 2 || pending(now, state.ready_at) || FIELD(float, state.player, 0x16c) <= 0 ||
         FIELD(int, state.player, 0x12c) > 0) return;
     const Spell *spell = current_spell();
@@ -247,7 +274,7 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
         state.ready_at = now + spell->cooldown;
         notify(spell->name, now);
         log_progress("cast completed");
-    } else if (spell->cast != riposte) notify(L"Pas de cible ou de position valide.", now);
+    } else if (spell->cast != riposte) notify(L"No valid target or position.", now);
 }
 
 // Replaces only the list constructor call inside the solo world tick. Both game lists remain owned by Cube.exe.
@@ -299,6 +326,7 @@ static BYTE *original_hit(BYTE *site)
     return trampoline;
 }
 
+/* Verify the executable build and install guarded engine hooks. */
 static BOOL install(void)
 {
     image = (BYTE *)GetModuleHandleW(NULL);

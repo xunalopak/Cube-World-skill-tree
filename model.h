@@ -33,7 +33,7 @@ typedef struct {
     uint64_t blocker;
     const wchar_t *message;
     DWORD message_until;
-    BOOL open, in_town, online, down[5];
+    BOOL open, in_town, online, down[6];
     DWORD thread;
 } PlayerState;
 

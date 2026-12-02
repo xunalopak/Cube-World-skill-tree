@@ -272,5 +272,5 @@ int main(void)
     init(3, 10, 1);
     FIELD(unsigned, gc, 0x800744) = 4300;
     assert(cast(clock_ms) && impact_count == 4 && particle_count == 0);
-    puts("8 sorts et leurs variantes des niveaux 5 et 10 vérifiés avec des appels simulés de combat et de rendu.");
+    puts("All eight spells and level-10 upgrades passed simulated combat and rendering checks.");
 }

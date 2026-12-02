@@ -5,7 +5,7 @@ if [[ ../build/ArbreAlpha.dll -nt dinput8.dll ]]; then
     ../prepare-test.sh
 fi
 exec 9> .verrou
-flock -n 9 || { printf '%s\n' 'La copie de test est déjà ouverte.' >&2; exit 1; }
+flock -n 9 || { printf '%s\n' 'The test copy is already running.' >&2; exit 1; }
 export WINEPREFIX="$PWD/.wine"
 export WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='
 export WINEDEBUG=${WINEDEBUG:--all,err+seh,+debugstr}

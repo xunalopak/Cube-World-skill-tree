@@ -1,60 +1,54 @@
 # Cube World Alpha Skill Tree Mod
 
-Deux branches pour chacune des quatre classes d’origine, huit sorts actifs au niveau 5 et leurs améliorations au niveau 10. Les choix sont enregistrés par personnage.
+Eight active spells provide two class paths for each of the four original classes. Choose a path at level 5, unlock its upgrade at level 10, and reset the choice near a town merchant. Each character keeps its own saved choice.
 
-Le mod cible `Cube.exe` Alpha 0.1.1 en 32 bits. Utiliser une installation du jeu pour préparer une copie de test. Le script vérifie le SHA‑256 de l’exécutable et le chargeur contrôle les instructions de raccordement au démarrage.
+The mod targets the 32-bit Cube.exe Alpha 0.1.1 release. Prepare an isolated test copy from a compatible game installation. The setup script verifies the executable SHA-256, and the loader checks its version and patch instructions at startup.
 
-## Jouer dans la copie de test
+## Run the test copy
 
-Après avoir préparé la copie de test, lancer le jeu depuis le dépôt. Si une DLL a été recompilée depuis le dernier lancement, le lanceur l’installe dans la copie de test avant d’ouvrir le jeu.
-
-```bash
-./launch-test.sh
-```
-
-Lancer une partie solo avec un des personnages précréés, puis choisir le monde **Entrainement**. Les profils **N5** servent à tester les sorts de base. Les profils **N10** activent aussi leurs améliorations. Le guerrier a une épée, un bouclier et la spécialisation défensive.
-
-| Touche | Action |
-| --- | --- |
-| F8 | Ouvrir ou fermer l’arbre. |
-| F9 | Choisir le premier sort à partir du niveau 5. |
-| F10 | Choisir le second sort à partir du niveau 5. |
-| F11 | Réinitialiser le choix près d’un marchand en ville, depuis l’arbre. |
-| F7 | Lancer le sort choisi quand l’arbre est fermé. Le temps de recharge s’affiche en bas de l’écran. |
-
-La DLL s’appuie sur les entités et les impacts du jeu. Les effets visuels sont dessinés avec les voxels du moteur. La Bannière marque son périmètre au sol, les racines remontent autour des ennemis piégés et le Prisme dessine un cristal autour de la cible protégée.
-
-Viser un adversaire aide pour le Pas de l’ombre, le Tir perforant et l’Arc électrique. Le Prisme peut cibler le compagnon lorsqu’il est à portée. Les sorts de combat sont activés en solo.
-
-## Recompiler et installer sous Wine
-
-Depuis ce dossier, avec `clang`, `lld-link`, les en-têtes et bibliothèques d’importation de Wine en 32 bits, Python 3 et `flock` disponibles.
+Prepare the test copy once, then launch it from this repository. Rebuilt DLLs and the skill icon atlas are installed before the next launch.
 
 ```bash
 ./build.sh
-./prepare-test.sh "/chemin/vers/Cube World Alpha"
+./prepare-test.sh "/path/to/Cube World Alpha"
 ./launch-test.sh
 ```
 
-`build.sh` produit `build/ArbreAlpha.dll`. Il accepte `WINE_INCLUDE_DIR` et `WINE_PE32_LIB_DIR` si Wine est installé ailleurs. `prepare-test.sh` installe la DLL sous le nom `dinput8.dll` dans `copie-test`. Au chargement, elle transmet les appels DirectInput à la DLL système de Wine. Pour une installation manuelle, placer cette DLL à côté de la **copie** de `Cube.exe` et lancer le jeu avec `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. La branche de chaque personnage est dans un fichier `Save/ArbreAlpha-*.txt` du dossier de jeu où il a été choisi. La copie de test utilise ses propres sauvegardes et son propre préfixe Wine.
+Choose one of the prepared characters and the **Entrainement** world. **N5** profiles have base spells, while **N10** profiles also have their upgrades. The Warrior has a sword, shield, and defensive specialization.
 
-## Vérifier les effets
+| Key | Action |
+| --- | --- |
+| F8 | Open or close the skill tree. |
+| F9 / F10 | Choose a branch at level 5 or above. |
+| Mouse click | Select a branch card. |
+| F11 | Reset the choice near a town merchant while the tree is open. |
+| F7 | Cast the selected spell while the tree is closed. |
 
-Le test hors jeu compile la logique des sorts avec des entités et des appels au moteur simulés.
+The interface displays each spell, its level requirement, upgrade, and unlock state. Original spell effects use the game's entity and combat systems. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet. Active combat spells are enabled in solo play.
+
+## Build and install under Wine
+
+The build requires `clang`, `lld-link`, 32-bit Wine headers and import libraries, Python 3, and `flock`. Set `WINE_INCLUDE_DIR` and `WINE_PE32_LIB_DIR` if Wine is installed elsewhere.
+
+`build.sh` produces `build/ArbreAlpha.dll`. `prepare-test.sh` verifies the original executable, adds eight ready-to-test characters to the isolated test saves, copies `assets/skill-icons.bmp`, and installs the DLL as `dinput8.dll`. The test copy uses its own saves and Wine prefix. At load time, the DLL forwards DirectInput calls to Wine's system library.
+
+For manual installation, place the DLL as `dinput8.dll` beside a **copy** of `Cube.exe`, copy the `assets` directory beside it, and launch with `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. Character paths are stored in `Save/ArbreAlpha-*.txt` beside the game executable.
+
+## Test the spells
+
+The native combat harness checks the eight spells and their level-10 upgrades against simulated entities and engine calls.
 
 ```bash
 cc -std=c17 -O2 -Wall -Wextra -Werror verification-combat.c -lm -o /tmp/cw-alpha-verification
 /tmp/cw-alpha-verification
 ```
 
-Pour une première validation dans la copie, prendre **Guerrier N5**. En solo, ouvrir F8, choisir F9, refermer F8, bloquer une attaque puis appuyer sur F7 dans les deux secondes. L’ennemi doit être repoussé et subir un impact. Rouvrir le jeu avec le même personnage pour vérifier que Riposte est toujours sélectionnée. À proximité d’un marchand, F11 permet de choisir ensuite Bannière.
+For an in-game check, select **Warrior N5**, enter solo play, press F8, and choose the first branch with F9 or its card. Close F8, block an attack, then press F7 within two seconds. Riposte should push the attacker back and deal an impact. Load the same character again to check that the choice persists. Near a town merchant, press F11 while the tree is open to reset the choice, then select Banner.
 
-Pour les autres sorts, vérifier que Pas de l’ombre se déplace derrière la cible et respecte les obstacles, que Poudre interrompt une attaque, que Tir perforant touche plusieurs ennemis alignés, que le piège se déclenche au passage d’un ennemi, que l’Arc rebondit, et que le Prisme absorbe des dégâts. Le menu indique l’effet supplémentaire de chaque sort au niveau 10.
+Check that Shadow Step moves behind its target when the path is clear, Blind Powder interrupts nearby enemies, Piercing Shot hits enemies along a line, Root Trap immobilizes its first trigger, Chain Lightning bounces between targets, and Prism absorbs incoming damage.
 
-Chaque lancement produit un journal dans `copie-test/journaux`. Il consigne le chargement du mod, l’ouverture du menu, la branche enregistrée et les sorts lancés. Les effets observés en combat apparaissent aussi, par exemple les dégâts infligés, l’étourdissement, le déclenchement du piège ou l’absorption par le prisme. Le terminal indique le chemin du journal.
+Each launch writes a log under `test-copy/logs` with loader status, menu activity, saved paths, and spell casts.
 
-Références pour vérifier les dispositions des données Alpha et les conventions d’appel. [Relevé des adresses de Cube.exe](https://github.com/qad3n/cube-alpha-decomp) · [SDK Qube pour ce SHA-256](https://github.com/Exile720/CubeWorld-Mods/tree/main/external/Qube-Loader) · [Format des personnages et mondes](https://github.com/voximity/cw-decomp/blob/main/crates/cw-client/src/persist.rs)
-# Cube-World-skill-tree
-# Cube-World-skill-tree
-# Cube-World-skill-tree
-# Cube-World-skill-tree
+## Technical references
+
+[Cube Alpha executable address map](https://github.com/qad3n/cube-alpha-decomp) · [Qube loader SDK for this SHA-256](https://github.com/Exile720/CubeWorld-Mods/tree/main/external/Qube-Loader) · [Cube World character and world save formats](https://github.com/voximity/cw-decomp/blob/main/crates/cw-client/src/persist.rs)
