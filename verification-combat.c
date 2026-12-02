@@ -96,7 +96,7 @@ static void *env_function(unsigned address)
     }
 }
 
-#include "sorts.h"
+#include "spells.h"
 
 static void init_voxel(void *value)
 {
@@ -179,21 +179,28 @@ static BYTE widget_visible(void *widget) { return (uintptr_t)widget == 1; }
 
 int main(void)
 {
-    assert(skill_branch_at(557, 224, 1280, 720, 1.0f) == 1);
-    assert(skill_branch_at(637, 224, 1280, 720, 1.0f) == 2);
-    assert(skill_branch_at(595, 224, 1280, 720, 1.0f) == 0);
-    assert(skill_branch_at(334, 192, 800, 600, 0.8f) == 1);
-    assert(skill_branch_at(398, 192, 800, 600, 0.8f) == 2);
-    assert(skill_branch_at(364, 192, 800, 600, 0.8f) == 0);
-    assert(skill_branch_at(334, 192, 800, 600, 0.0f) == 0);
-    assert(skill_panel_contains(595, 224, 1280, 720, 1.0f));
-    assert(!skill_panel_contains(100, 224, 1280, 720, 1.0f));
-    assert(!skill_panel_contains(595, 224, 1280, 720, 0.0f));
-    assert(!skill_mouse_button_offset(0));
-    assert(!skill_mouse_button_offset(8));
-    assert(skill_mouse_button_offset(12));
-    assert(skill_mouse_button_offset(15));
-    assert(!skill_mouse_button_offset(16));
+    const int viewports[][2] = {{3440, 1440}, {1280, 720}, {800, 600}, {640, 480}, {360, 290}};
+    for (unsigned i = 0; i < ELEMENTS(viewports); ++i) {
+        const int width = viewports[i][0], height = viewports[i][1];
+        const SkillPanelLayout layout = skill_panel_layout((float)width, (float)height);
+        assert(layout.x > width / 2 && layout.x + PANEL_WIDTH * layout.scale < width);
+        assert(layout.y > 0 && layout.y + PANEL_HEIGHT * layout.scale < height);
+        int x, y;
+        assert(!skill_panel_point(layout, width * 0.5f - 10, height * 0.5f, &x, &y));
+        assert(!skill_panel_point(layout, layout.x, layout.y, &x, &y));
+        const float row = layout.y + 100 * layout.scale;
+        assert(skill_panel_point(layout, layout.x + 88 * layout.scale, row, &x, &y));
+        assert(skill_branch_at(x, y) == 1);
+        assert(skill_panel_point(layout, layout.x + 232 * layout.scale, row, &x, &y));
+        assert(skill_branch_at(x, y) == 2);
+        assert(skill_panel_point(layout, layout.x + 163 * layout.scale, row, &x, &y));
+        assert(skill_branch_at(x, y) == 0);
+    }
+    assert(!native_skill_menu_open(NULL) && !native_skill_menu_open(gc));
+    gc[0x8008f1] = 1;
+    assert(native_skill_menu_open(gc));
+    gc[0x8008f1] = 0;
+    assert(!native_skill_menu_open(gc));
     FIELD(uint32_t, gc, 0x800874) = 2;
     assert(!frontend_visible(gc, widget_visible));
     FIELD(uint32_t, gc, 0x800888) = 1;

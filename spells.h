@@ -44,7 +44,7 @@ static unsigned block_type(Position p)
     return !block || block == AT(0x76afc4) ? 31 : block[3] & 0x1f;
 }
 
-#include "effets.h"
+#include "effects.h"
 
 /* Sample the path between two points to check for blocking voxels. */
 /* Sample the segment for solid voxels before allowing movement or targeting. */
@@ -451,7 +451,7 @@ static void __fastcall observe_hit(void *world, void *ignored, Hit *hit, void *e
             if (hit->source == player && hit->target == combat.ambush_target && pending(now, combat.ambush_until)) {
                 combat.ambush_until = 0;
                 adjusted.damage *= 1.45f;
-                notify(L"Embuscade !", now);
+                notify(L"Ambush!", now);
                 log_progress("ambush increased damage");
             }
             if (pending(now, combat.banner_until)) {

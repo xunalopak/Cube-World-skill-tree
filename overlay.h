@@ -8,52 +8,53 @@ static const SkillIcon spell_icons[4][2] = {
 static HBITMAP skill_atlas;
 static WNDPROC previous_window_proc;
 static unsigned swallowed_mouse_buttons;
+static SkillPanelLayout painted_layout;
+static D3DVIEWPORT9 painted_viewport;
 
 static IDirect3D9 *(WINAPI *game_create_d3d)(UINT);
 static HRESULT (WINAPI *game_create_device)(IDirect3D9 *, UINT, D3DDEVTYPE, HWND, DWORD,
                                            D3DPRESENT_PARAMETERS *, IDirect3DDevice9 **);
 static HRESULT (WINAPI *game_end_scene)(IDirect3DDevice9 *);
 
-/* Keep panel clicks out of combat input and hide the native skills menu key. */
+static BOOL client_panel_point(HWND window, SkillPanelLayout layout, D3DVIEWPORT9 view,
+                              int x, int y, int *panel_x, int *panel_y)
+{
+    RECT client;
+    if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) return FALSE;
+    const float view_x = view.X + (float)x * view.Width / client.right;
+    const float view_y = view.Y + (float)y * view.Height / client.bottom;
+    return skill_panel_point(layout, view_x, view_y, panel_x, panel_y);
+}
+
+/* Consume a full click only when it began in the mod pane. Cube handles the rest of the menu. */
 static LRESULT CALLBACK skill_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     WNDPROC previous = previous_window_proc;
-    if ((message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN ||
-         message == WM_SYSKEYUP || message == WM_CHAR || message == WM_SYSCHAR) &&
-        (wparam == 'X' || wparam == 'x')) return 0;
-    const BOOL panel_open = InterlockedCompareExchange(&panel_input_open, 0, 0);
-    const BOOL down = message >= WM_LBUTTONDOWN && message <= WM_MBUTTONDBLCLK ?
-                      message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN ||
-                      message == WM_LBUTTONDBLCLK || message == WM_RBUTTONDBLCLK || message == WM_MBUTTONDBLCLK :
-                      message == WM_XBUTTONDOWN || message == WM_XBUTTONDBLCLK;
-    const BOOL up = message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP ||
-                    message == WM_XBUTTONUP;
-    unsigned button = message >= WM_LBUTTONDOWN && message <= WM_LBUTTONDBLCLK ? 1u :
-                      message >= WM_RBUTTONDOWN && message <= WM_RBUTTONDBLCLK ? 2u :
-                      message >= WM_MBUTTONDOWN && message <= WM_MBUTTONDBLCLK ? 4u :
-                      message >= WM_XBUTTONDOWN && message <= WM_XBUTTONDBLCLK ?
-                          (HIWORD(wparam) == XBUTTON1 ? 8u : 16u) : 0u;
-    if (panel_open && message == WM_MOUSEMOVE) return 0;
-    if (panel_open && down) {
-        if (message == WM_LBUTTONDOWN) {
-            RECT client;
-            if (GetClientRect(window, &client)) {
-                const int scale = InterlockedCompareExchange(&panel_input_scale, 0, 0);
-                const int x = (short)LOWORD(lparam), y = (short)HIWORD(lparam);
-                const int branch = skill_branch_at(x, y, client.right - client.left, client.bottom - client.top,
-                                                   (float)scale / 1000.0f);
-                if (branch) InterlockedExchange(&pending_skill_click, branch);
+    if (message >= WM_LBUTTONDOWN && message <= WM_MBUTTONDBLCLK) {
+        const unsigned offset = message - WM_LBUTTONDOWN;
+        const unsigned button = 1u << (offset / 3);
+        if (offset % 3 == 1) {
+            if (swallowed_mouse_buttons & button) {
+                swallowed_mouse_buttons &= ~button;
+                if (!swallowed_mouse_buttons && GetCapture() == window) ReleaseCapture();
+                return 0;
+            }
+        } else if (painted_layout.scale > 0 && native_skill_menu_open(controller())) {
+            int x, y;
+            if (client_panel_point(window, painted_layout, painted_viewport,
+                                   (short)LOWORD(lparam), (short)HIWORD(lparam), &x, &y)) {
+                if (message == WM_LBUTTONDOWN) {
+                    const int branch = skill_branch_at(x, y);
+                    if (branch) InterlockedExchange(&pending_skill_click, branch);
+                }
+                swallowed_mouse_buttons |= button;
+                SetCapture(window);
+                return 0;
             }
         }
-        swallowed_mouse_buttons |= button;
-        SetCapture(window);
-        return 0;
-    } else if (up && (swallowed_mouse_buttons & button)) {
-        swallowed_mouse_buttons &= ~button;
-        if (!swallowed_mouse_buttons) ReleaseCapture();
-        return 0;
-    } else if (panel_open && message == WM_MOUSEWHEEL) return 0;
+    }
     if (message == WM_CAPTURECHANGED) swallowed_mouse_buttons = 0;
+    if (message == WM_SIZE) painted_layout.scale = 0;
     if (message == WM_NCDESTROY) {
         previous_window_proc = NULL;
         swallowed_mouse_buttons = 0;
@@ -62,13 +63,15 @@ static LRESULT CALLBACK skill_window_proc(HWND window, UINT message, WPARAM wpar
                     : DefWindowProcW(window, message, wparam, lparam);
 }
 
-/* Subclass the game window once so modal skill-tree input stays out of gameplay. */
+/* Use Cube's window messages for the mod pane while leaving the native menu in control. */
 static void attach_skill_window(HWND window)
 {
     if (!window || (window == game_window && previous_window_proc)) return;
     if (game_window && previous_window_proc && IsWindow(game_window) &&
         (WNDPROC)GetWindowLongPtrW(game_window, GWLP_WNDPROC) == skill_window_proc)
         SetWindowLongPtrW(game_window, GWLP_WNDPROC, (LONG_PTR)previous_window_proc);
+    painted_layout.scale = 0;
+    swallowed_mouse_buttons = 0;
     game_window = window;
     previous_window_proc = NULL;
     SetLastError(0);
@@ -164,7 +167,7 @@ static void draw_node(HDC dc, SkillIcon icon, int x, int y, int size, BOOL selec
     draw_skill_icon(dc, icon, x, y, size);
 }
 
-/* Reuse the native X menu proportions, frame colors, and pixel-like labels. */
+/* Present both paths beside the playable native skill pane. */
 static int paint_skill_tree(HDC dc, DWORD now)
 {
     static const wchar_t *roles[] = {L"", L"WARRIOR", L"RANGER", L"MAGE", L"ROGUE"};
@@ -172,84 +175,85 @@ static int paint_skill_tree(HDC dc, DWORD now)
         {L"VANGUARD", L"BANNER KNIGHT"}, {L"MARKSMAN", L"TRAPPER"},
         {L"STORMCALLER", L"SPELLGUARD"}, {L"SHADOWBLADE", L"SABOTEUR"}
     };
-    const COLORREF white = RGB(245, 245, 242), cyan = RGB(64, 226, 255);
-    const COLORREF muted = RGB(182, 191, 170), gold = RGB(255, 215, 72);
-    RECT outer = {6, 10, 319, 481}, white_edge = {9, 13, 316, 478};
-    RECT dark_edge = {12, 16, 313, 475}, body = {15, 19, 310, 472};
-    fill_color(dc, outer, RGB(0, 0, 0));
-    fill_color(dc, white_edge, RGB(220, 225, 220));
-    fill_color(dc, dark_edge, RGB(0, 0, 0));
-    fill_color(dc, body, RGB(17, 55, 19));
-    pixel_line(dc, 21, 20, white, L"SKILLS");
-    pixel_line(dc, 21, 40, cyan, state.branch ? L"ONE PATH SELECTED" : L"CHOOSE A PATH");
-    pixel_line(dc, 248, 20, white, L"X CLOSE");
+    const COLORREF white = RGB(245, 245, 242), cyan = RGB(100, 219, 255);
+    const COLORREF muted = RGB(196, 203, 210), gold = RGB(255, 215, 72);
+    fill_color(dc, (RECT){PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM}, RGB(0, 0, 0));
+    fill_color(dc, (RECT){9, 13, 316, 478}, RGB(112, 145, 169));
+    fill_color(dc, (RECT){12, 16, 313, 475}, RGB(22, 34, 49));
+    pixel_line(dc, 24, 25, white, L"CLASS PATHS");
+    pixel_line(dc, 248, 25, muted, L"X CLOSE");
     wchar_t level[48];
     wsprintfW(level, L"%s  LV %d", roles[state.role], state.level);
-    pixel_line(dc, 21, 57, muted, level);
+    pixel_line(dc, 24, 48, cyan, level);
+    const UINT centered = DT_CENTER | DT_WORDBREAK | DT_NOPREFIX;
     for (int branch = 0; branch < 2; ++branch) {
         const Spell *spell = &spells[state.role - 1][branch];
         const BOOL selected = state.branch == branch + 1;
-        const BOOL unlocked = state.level >= 5;
-        const int x = branch ? 135 : 63;
-        draw_node(dc, subclass_icons[state.role - 1][branch], x, 84, 48, selected, !unlocked);
-        RECT path_bounds = {branch ? 122 : 24, 140, branch ? 207 : 115, 164};
-        pixel_centered(dc, path_bounds, selected ? gold : white, paths[state.role - 1][branch],
-                       DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
-        RECT spell_name = {branch ? 122 : 24, 164, branch ? 207 : 115, 184};
-        pixel_centered(dc, spell_name, unlocked ? cyan : muted, spell->name,
-                       DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        const BOOL can_choose = state.level >= 5 && !state.branch;
+        const BOOL active = selected && state.level >= 5;
+        const BOOL upgraded = active && state.level >= 10;
+        const int x = PATH_LEFT + PATH_STEP * branch, right = x + PATH_WIDTH;
+        const int middle = x + PATH_WIDTH / 2;
+        fill_color(dc, (RECT){x, PATH_TOP, right, PATH_BOTTOM},
+                   selected ? RGB(64, 77, 89) : RGB(46, 61, 76));
+        draw_node(dc, subclass_icons[state.role - 1][branch], middle - 22, 85, 44, selected, !active && !can_choose);
+        pixel_centered(dc, (RECT){x + 4, 137, right - 4, 156}, selected ? gold : white,
+                       paths[state.role - 1][branch], centered);
+        pixel_centered(dc, (RECT){x + 4, 156, right - 4, 175}, active ? gold : can_choose ? cyan : muted,
+                       active ? L"SELECTED" : can_choose ? L"CHOOSE PATH" :
+                       state.level < 5 ? L"LOCKED UNTIL LV 5" : L"RESET TO SWITCH", centered);
+
+        fill_color(dc, (RECT){middle - 1, 174, middle + 1, 180}, active ? gold : muted);
+        pixel_centered(dc, (RECT){x + 4, 183, right - 4, 200}, active ? cyan : muted,
+                       L"LEVEL 5 SPELL", centered);
+        draw_node(dc, spell_icons[state.role - 1][branch], middle - 22, 202, 44, active, !active);
+        pixel_centered(dc, (RECT){x + 4, 253, right - 4, 278}, active ? cyan : white, spell->name, centered);
+        pixel_paragraph(dc, (RECT){x + 8, 278, right - 8, 328}, white, spell->effect);
+
+        fill_color(dc, (RECT){x + 8, 327, right - 8, 328}, RGB(104, 120, 139));
+        pixel_centered(dc, (RECT){x + 4, 336, right - 4, 352}, upgraded ? gold : muted,
+                       upgraded ? L"UPGRADE ACTIVE" : L"LEVEL 10 UPGRADE", centered);
+        pixel_paragraph(dc, (RECT){x + 8, 354, right - 8, PATH_BOTTOM}, upgraded ? white : muted, spell->upgrade);
     }
-    fill_color(dc, (RECT){20, 188, 305, 190}, RGB(0, 0, 0));
-    pixel_line(dc, 21, 196, white, L"LEVEL 5 SPELL");
-    const int selected = state.branch == 2 ? 1 : 0;
-    const Spell *spell = &spells[state.role - 1][selected];
-    const BOOL unlocked = state.level >= 5;
-    draw_node(dc, spell_icons[state.role - 1][selected], 24, 215, 48, state.branch != 0, !unlocked);
-    pixel_line(dc, 86, 215, unlocked ? cyan : muted, spell->name);
-    RECT effect = {86, 234, 301, 273};
-    pixel_paragraph(dc, effect, white, spell->effect);
-    pixel_line(dc, 21, 285, white, L"LEVEL 10 UPGRADE");
-    draw_node(dc, spell_icons[state.role - 1][selected], 24, 304, 48,
-              state.branch != 0 && state.level >= 10, state.level < 10);
-    RECT upgrade = {86, 306, 301, 360};
-    pixel_paragraph(dc, upgrade, state.level >= 10 ? white : muted, spell->upgrade);
-    if (pending(now, state.message_until)) pixel_line(dc, 21, 400, gold, state.message);
-    else if (state.online) pixel_line(dc, 21, 400, gold, L"SPELLS WORK IN SOLO PLAY");
-    pixel_line(dc, 21, 430, muted, L"CLICK A BRANCH  /  F9 OR F10");
-    pixel_line(dc, 21, 450, muted, L"F11 RESET NEAR A TOWN MERCHANT");
+    if (pending(now, state.message_until)) pixel_line(dc, 24, 407, gold, state.message);
+    else if (state.online) pixel_line(dc, 24, 407, gold, L"MOD SPELLS ARE AVAILABLE IN SOLO PLAY");
+    pixel_line(dc, 24, 430, muted, L"F9 / F10 CHOOSE      F7 CAST IN SOLO");
+    pixel_line(dc, 24, 451, muted, L"F11 RESET NEAR A TOWN MERCHANT");
     return PANEL_HEIGHT;
 }
 
-static int paint_panel(HDC dc, DWORD now)
+/* The composited pane covers Cube's software cursor, so draw a pointer over this pane. */
+static void paint_panel_cursor(HDC dc, SkillPanelLayout layout, D3DVIEWPORT9 view)
 {
-    const COLORREF amber = RGB(255, 202, 114);
-    const COLORREF white = RGB(242, 240, 233);
-    const COLORREF gray = RGB(174, 180, 191);
-    wchar_t text[150];
-    if (state.open) {
-        return paint_skill_tree(dc, now);
-    }
+    POINT cursor;
+    int x, y;
+    if (!game_window || GetAncestor(GetForegroundWindow(), GA_ROOT) != GetAncestor(game_window, GA_ROOT) ||
+        !GetCursorPos(&cursor) || !ScreenToClient(game_window, &cursor) ||
+        !client_panel_point(game_window, layout, view, cursor.x, cursor.y, &x, &y)) return;
 
-    if (state.branch >= 1 && state.branch <= 2 && state.level >= 5) {
-        const Spell *spell = current_spell();
-        if (pending(now, state.ready_at)) {
-            wsprintfW(text, L"F7 %s  ·  Cooldown %lu s", spell->name,
-                      (state.ready_at - now + 999) / 1000);
-            line(dc, 12, 8, gray, text);
-        } else {
-            const wchar_t *prompt = spell->cast == riposte && !pending(now, state.block_until) ?
-                                    L"Block an attack" : L"Ready";
-            wsprintfW(text, L"F7 %s  ·  %s", spell->name, prompt);
-            line(dc, 12, 8, white, text);
-        }
+    const int saved = SaveDC(dc);
+    if (!saved) return;
+    IntersectClipRect(dc, PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM);
+    SelectObject(dc, GetStockObject(BLACK_PEN));
+    SelectObject(dc, GetStockObject(WHITE_BRUSH));
+    const POINT arrow[] = {{x, y}, {x + 12, y + 11}, {x + 7, y + 11}, {x + 10, y + 17},
+                           {x + 7, y + 19}, {x + 4, y + 13}, {x, y + 17}};
+    Polygon(dc, arrow, ELEMENTS(arrow));
+    RestoreDC(dc, saved);
+}
+
+static const wchar_t *spell_status(DWORD now, wchar_t *text)
+{
+    if (pending(now, state.message_until)) return state.message;
+    if (pending(now, combat.banner_until)) return L"Banner active";
+    if (pending(now, combat.trap_until)) return L"Root Trap placed";
+    if (pending(now, combat.shields[0].until) || pending(now, combat.shields[1].until))
+        return L"Protective Prism active";
+    if (state.branch && pending(now, state.ready_at)) {
+        wsprintfW(text, L"%s: %lu s", current_spell()->name, (state.ready_at - now + 999) / 1000);
+        return text;
     }
-    if (pending(now, state.message_until)) line(dc, 12, 29, amber, state.message);
-    else if (pending(now, combat.banner_until)) line(dc, 12, 29, amber, L"Banner active");
-    else if (pending(now, combat.trap_until)) line(dc, 12, 29, amber, L"Root Trap placed");
-    else if (pending(now, combat.shields[0].until) || pending(now, combat.shields[1].until))
-        line(dc, 12, 29, amber, L"Protective Prism active");
-    else return state.branch >= 1 && state.branch <= 2 && state.level >= 5 ? 38 : 0;
-    return 56;
+    return NULL;
 }
 
 /* Rasterize the game overlay and draw it while restoring Direct3D state. */
@@ -257,17 +261,21 @@ static void render_panel(IDirect3DDevice9 *device)
 {
     static BOOL panel_reported;
     BYTE *gc = controller();
+    painted_layout.scale = 0;
     if (!state.player || !gc || state.world != gc + 0x2e4 ||
         state.player != FIELD(void *, state.world, 0xb8)) return;
-    if (!state.open) panel_reported = FALSE;
+    const BOOL skills_open = native_skill_menu_open(gc);
+    if (!skills_open) panel_reported = FALSE;
+    const DWORD now = GetTickCount();
+    wchar_t status_text[150];
+    const wchar_t *status = skills_open ? NULL : spell_status(now, status_text);
+    if (!skills_open && !status) return;
     D3DVIEWPORT9 viewport;
     if (FAILED(IDirect3DDevice9_GetViewport(device, &viewport)) || viewport.Width < 360 || viewport.Height < 290)
         return;
-    const float width_scale = (float)viewport.Width / PANEL_WIDTH;
-    const float height_scale = (float)viewport.Height / PANEL_HEIGHT;
-    skill_panel_scale = width_scale < height_scale ? width_scale : height_scale;
-    if (skill_panel_scale > 1.0f) skill_panel_scale = 1.0f;
-    InterlockedExchange(&panel_input_scale, (LONG)(skill_panel_scale * 1000.0f));
+    SkillPanelLayout layout = skill_panel_layout((float)viewport.Width, (float)viewport.Height);
+    layout.x += viewport.X;
+    layout.y += viewport.Y;
 
     BITMAPINFO bitmap_info = {0};
     bitmap_info.bmiHeader.biSize = sizeof(bitmap_info.bmiHeader);
@@ -294,7 +302,9 @@ static void render_panel(IDirect3DDevice9 *device)
     HBRUSH background = CreateSolidBrush(RGB(23, 26, 34));
     if (background) { FillRect(dc, &rect, background); DeleteObject(background); }
     SetBkMode(dc, TRANSPARENT);
-    int height = paint_panel(dc, GetTickCount());
+    const int height = skills_open ? paint_skill_tree(dc, now) : 32;
+    if (skills_open) paint_panel_cursor(dc, layout, viewport);
+    else line(dc, 12, 8, RGB(255, 202, 114), status);
     GdiFlush();
 
     IDirect3DTexture9 *texture = NULL;
@@ -304,17 +314,21 @@ static void render_panel(IDirect3DDevice9 *device)
         if (SUCCEEDED(IDirect3DTexture9_LockRect(texture, 0, &lock, NULL, D3DLOCK_DISCARD))) {
             for (int y = 0; y < height; ++y) {
                 uint32_t *row = (uint32_t *)((BYTE *)lock.pBits + y * lock.Pitch);
-                for (int x = 0; x < PANEL_WIDTH; ++x)
-                    row[x] = pixels[y * PANEL_WIDTH + x] |
-                             (x >= 6 && x < 319 && y >= 10 && y < 481 ? 0xff000000u : 0);
+                for (int x = 0; x < PANEL_WIDTH; ++x) {
+                    const BOOL opaque = !skills_open ||
+                        (x >= PANEL_LEFT && x < PANEL_RIGHT && y >= PANEL_TOP && y < PANEL_BOTTOM);
+                    row[x] = (pixels[y * PANEL_WIDTH + x] & 0x00ffffffu) |
+                             (opaque ? (skills_open ? 0xff000000u : 0xe8000000u) : 0);
+                }
             }
             IDirect3DTexture9_UnlockRect(texture, 0);
             IDirect3DStateBlock9 *restore = NULL;
             if (SUCCEEDED(IDirect3DDevice9_CreateStateBlock(device, D3DSBT_ALL, &restore))) {
-                float width = PANEL_WIDTH * skill_panel_scale;
-                float draw_height = height * skill_panel_scale;
-                float x = (float)viewport.X + ((float)viewport.Width - width) * 0.5f;
-                float y = (float)viewport.Y + ((float)viewport.Height - draw_height) * 0.5f;
+                const float scale = skills_open ? layout.scale : 1.0f;
+                float width = PANEL_WIDTH * scale;
+                float draw_height = height * scale;
+                float x = skills_open ? layout.x : viewport.X + viewport.Width - width - 16;
+                float y = skills_open ? layout.y : viewport.Y + viewport.Height - draw_height - 24;
                 float v = (float)height / PANEL_HEIGHT;
                 struct { float x, y, z, rhw, u, v; } quad[] = {
                     {x, y, 0, 1, 0, 0}, {x + width, y, 0, 1, 1, 0},
@@ -339,9 +353,13 @@ static void render_panel(IDirect3DDevice9 *device)
                 IDirect3DDevice9_SetTextureStageState(device, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
                 IDirect3DDevice9_SetTextureStageState(device, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
                 HRESULT drawn = IDirect3DDevice9_DrawPrimitiveUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
-                if (state.open && !panel_reported && SUCCEEDED(drawn)) {
-                    log_progress("menu drawn");
-                    panel_reported = TRUE;
+                if (skills_open && SUCCEEDED(drawn)) {
+                    painted_layout = layout;
+                    painted_viewport = viewport;
+                    if (!panel_reported) {
+                        log_progress("native menu and class paths drawn");
+                        panel_reported = TRUE;
+                    }
                 }
                 IDirect3DStateBlock9_Apply(restore);
                 IDirect3DStateBlock9_Release(restore);

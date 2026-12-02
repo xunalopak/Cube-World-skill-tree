@@ -6,7 +6,7 @@ game_dir=${1:-"$mod_dir/.."}
 test -r "$mod_dir/build/ArbreAlpha.dll" || { printf '%s\n' 'Run build.sh before preparing the test copy.' >&2; exit 1; }
 test_dir="$mod_dir/test-copy"
 mkdir -p "$test_dir/Save"
-exec 9>"$test_dir/.verrou"
+exec 9>"$test_dir/.launch.lock"
 flock -n 9 || { printf '%s\n' 'Close the test game before preparing the copy.' >&2; exit 1; }
 verify_cube() {
     printf '%s\n' '84a7a132a84d4282338e7ea45a1940d32066d64e39cbafed8f2418d5a6dc30bf  Cube.exe' | sha256sum -c -

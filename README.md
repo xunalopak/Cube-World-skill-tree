@@ -14,17 +14,17 @@ Prepare the test copy once, then launch it from this repository. Rebuilt DLLs an
 ./launch-test.sh
 ```
 
-Choose one of the prepared characters and the **Training** world. **N5** profiles have base spells, while **N10** profiles also have their upgrades. The Warrior has a sword, shield, and defensive specialization.
+Choose one of the prepared characters and the **Training** world. **N5** profiles can choose a mod path. **N10** profiles also qualify for its upgrade. The Warrior has a sword, shield, and defensive specialization.
 
 | Key | Action |
 | --- | --- |
-| X | Open or close Cube World's native skills menu. Its skill panel is visually replaced by the custom branch tree while open. |
+| X | Open or close the skills menu. Spend the game's skill points and switch native specializations on the left. View the mod's class paths on the right. |
 | F9 / F10 | Choose a branch at level 5 or above. |
-| Mouse click | Select a branch card. |
+| Mouse click | Select a path in the Class Paths pane. |
 | F11 | Reset the choice near a town merchant while the tree is open. |
 | F7 | Cast the selected spell while the tree is closed. |
 
-The interface displays each spell, its level requirement, upgrade, and unlock state. Each spell and each of the eight specializations has its own illustrated icon. Original spell effects use the game's entity and combat systems. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet. Active combat spells are enabled in solo play.
+Both class paths show their spells, level requirements, upgrades, and unlock states. Each mod spell and path has its own illustrated icon. Mod spells use the game's entity and combat systems. The Banner marks its protection radius on the ground, roots climb around trapped enemies, and the Prism forms a crystal around its target. Aiming helps with Shadow Step, Piercing Shot, and Chain Lightning. The Prism can target a nearby pet. Mod spells are enabled in solo play.
 
 ## Build and install under Wine
 
@@ -42,6 +42,8 @@ The native combat harness checks the eight spells and their level-10 upgrades ag
 cc -std=c17 -O2 -Wall -Wextra -Werror verification-combat.c -lm -o /tmp/cw-alpha-verification
 /tmp/cw-alpha-verification
 ```
+
+Press X and move the cursor between the two panes. On the left, check that native tooltips and skill point controls respond. On the right, verify that the pointer stays visible over both paths and that a click selects only the mod path. Close the menu with X and verify that both panes disappear.
 
 For an in-game check, select **Warrior N5**, enter solo play, press X, and choose the first branch with F9 or its card. Close X, block an attack, then press F7 within two seconds. Riposte should push the attacker back and deal an impact. Load the same character again to check that the choice persists. Near a town merchant, press F11 while the tree is open to reset the choice, then select Banner.
 

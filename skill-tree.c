@@ -25,10 +25,7 @@ static BYTE *image;
 static ApplyHit apply_hit;
 __attribute__((used, unused)) static void *init_drop_list;
 static HWND game_window;
-static float skill_panel_scale = 1.0f;
 static volatile LONG pending_skill_click;
-static volatile LONG panel_input_open;
-static volatile LONG panel_input_scale = 1000;
 
 static CombatState combat;
 static PlayerState state;
@@ -111,8 +108,7 @@ static void clear_character(void)
 {
     state.world = state.player = NULL;
     state.ready_at = state.block_until = state.message_until = 0;
-    state.open = state.in_town = FALSE;
-    InterlockedExchange(&panel_input_open, FALSE);
+    InterlockedExchange(&pending_skill_click, 0);
     memset(&combat, 0, sizeof(combat));
 }
 
@@ -203,7 +199,7 @@ static BOOL near_shop(void *world, Position player)
     return FALSE;
 }
 
-#include "sorts.h"
+#include "spells.h"
 
 /* Detect a foreground key press edge so holding a key triggers once. */
 static BOOL pressed(unsigned index, int key, BOOL foreground)
@@ -218,25 +214,24 @@ static BOOL pressed(unsigned index, int key, BOOL foreground)
 __attribute__((used)) static void process_tick(void *world, void *effects, void *drops)
 {
     if (!select_character(world)) {
-        state.open = FALSE;
-        InterlockedExchange(&panel_input_open, FALSE);
+        InterlockedExchange(&pending_skill_click, 0);
         return;
     }
     const BOOL foreground = game_window && GetAncestor(GetForegroundWindow(), GA_ROOT) ==
                                              GetAncestor(game_window, GA_ROOT);
-    /* shortcut: follow native X toggles because SkillWidget cannot safely use WidgetVisible. */
-    if (pressed(5, 'X', foreground)) state.open = !state.open;
-    InterlockedExchange(&panel_input_open, state.open);
-    const BOOL cast = pressed(1, VK_F7, foreground);
-    const BOOL first = pressed(2, VK_F9, foreground);
-    const BOOL second = pressed(3, VK_F10, foreground);
-    const BOOL reset = pressed(4, VK_F11, foreground);
+    const BOOL skills_open = native_skill_menu_open(controller());
+    const BOOL cast = pressed(0, VK_F7, foreground);
+    const BOOL first = pressed(1, VK_F9, foreground);
+    const BOOL second = pressed(2, VK_F10, foreground);
+    const BOOL reset = pressed(3, VK_F11, foreground);
     const int click_branch = (int)InterlockedExchange(&pending_skill_click, 0);
+    const int choice = first ? 1 : second ? 2 : click_branch;
     const DWORD now = GetTickCount();
-    if (state.open && (first || second || reset || click_branch)) {
-        state.in_town = near_shop(world, FIELD(Position, state.player, 0x10));
+    if (skills_open && foreground) {
         if (reset) {
-            if (!state.in_town) notify(L"Reset your path near a town merchant.", now);
+            if (!state.branch) notify(L"No path selected.", now);
+            else if (!near_shop(world, FIELD(Position, state.player, 0x10)))
+                notify(L"Reset your path near a town merchant.", now);
             else if (save_branch(0)) {
                 state.branch = 0;
                 memset(&combat, 0, sizeof(combat));
@@ -246,20 +241,22 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
                 notify(L"Could not save your path.", now);
                 log_progress("reset write failed");
             }
-        } else if (state.branch) notify(L"Reset your choice near a town merchant.", now);
-        else if (state.level < 5) notify(L"Choose a path at level 5.", now);
-        else if (save_branch(first || click_branch == 1 ? 1 : 2)) {
-            state.branch = first || click_branch == 1 ? 1 : 2;
-            notify(L"Skill unlocked. Close the tree and press F7.", now);
-            log_progress("branch saved");
-        } else {
-            notify(L"Could not save your path.", now);
-            log_progress("branch write failed");
+        } else if (choice && choice != state.branch) {
+            if (state.branch) notify(L"Reset your choice near a town merchant.", now);
+            else if (state.level < 5) notify(L"Choose a path at level 5.", now);
+            else if (save_branch(choice)) {
+                state.branch = choice;
+                notify(L"Path unlocked. F7 casts your spell.", now);
+                log_progress("branch saved");
+            } else {
+                notify(L"Could not save your path.", now);
+                log_progress("branch write failed");
+            }
         }
     }
 
     if (!state.online) advance_spells(effects, drops, now);
-    if (!cast || state.open) return;
+    if (!cast || skills_open) return;
     if (state.online) { notify(L"Active spells are available in solo play.", now); log_progress("coop cast ignored"); return; }
     if (state.level < 5 || !state.branch) return;
     if (state.branch > 2 || pending(now, state.ready_at) || FIELD(float, state.player, 0x16c) <= 0 ||
@@ -334,6 +331,10 @@ static BOOL install(void)
         nt->OptionalHeader.AddressOfEntryPoint != 0x28e1e0) return FALSE;
     if (!same_call(AT(0x60cd0b), AT(0x608f40)) || !same_call(AT(0x597229), AT(0x595a60)) ||
         !same_call(AT(0x4c874a), AT(0x627216))) return FALSE;
+    // The native menu button, X handler, and cursor check must refer to the same skills flag.
+    const BYTE skills_flag_check[] = {0x80, 0xba, 0xf1, 0x08, 0x80, 0x00, 0x00};
+    if (!same_call(AT(0x47e7d1), AT(0x488c70)) || !same_call(AT(0x47b805), AT(0x488c70)) ||
+        memcmp(AT(0x47f203), skills_flag_check, sizeof(skills_flag_check))) return FALSE;
     const BYTE particle_list[] = {0x8d, 0xb7, 0x40, 0x07, 0x80, 0x00};
     if (!same_call(AT(0x495327), AT(0x465de0)) || !same_call(AT(0x49555f), AT(0x4869d0)) ||
         memcmp(AT(0x495f25), particle_list, sizeof(particle_list))) return FALSE;
@@ -378,93 +379,6 @@ static BOOL install(void)
     return ready;
 }
 
-typedef HRESULT (WINAPI *InputCreateDevice)(void *, REFGUID, void **, IUnknown *);
-typedef HRESULT (WINAPI *InputGetDeviceState)(void *, DWORD, void *);
-typedef HRESULT (WINAPI *InputGetDeviceData)(void *, DWORD, void *, DWORD *, DWORD);
-typedef struct { DWORD offset, data, timestamp, sequence, app_data; } InputEvent;
-static void *input_vtable[11], *keyboard_vtable[31], *mouse_vtable[31];
-static InputCreateDevice game_create_input_device;
-static InputGetDeviceState game_get_keyboard_state, game_get_mouse_state;
-static InputGetDeviceData game_get_keyboard_data, game_get_mouse_data;
-static const GUID system_keyboard = {0x6f1d2b61, 0xd5a0, 0x11cf,
-                                    {0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
-static const GUID system_mouse = {0x6f1d2b60, 0xd5a0, 0x11cf,
-                                 {0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
-
-/* shortcut: filter standard system device formats; revisit if Cube changes its DirectInput data format. */
-/* Hide DIK_X from Cube while leaving GetAsyncKeyState available to the mod. */
-static HRESULT WINAPI filtered_device_state(void *device, DWORD size, void *data)
-{
-    HRESULT result = game_get_keyboard_state(device, size, data);
-    if (SUCCEEDED(result) && data && size == 256) ((BYTE *)data)[0x2d] = 0;
-    return result;
-}
-
-static HRESULT WINAPI filtered_device_data(void *device, DWORD size, void *data, DWORD *count, DWORD flags)
-{
-    HRESULT result = game_get_keyboard_data(device, size, data, count, flags);
-    if (SUCCEEDED(result) && data && count && size == sizeof(InputEvent)) {
-        InputEvent *events = data;
-        DWORD kept = 0;
-        for (DWORD i = 0; i < *count; ++i)
-            if (events[i].offset != 0x2d) events[kept++] = events[i];
-        *count = kept;
-    }
-    return result;
-}
-
-/* Make the custom panel modal to mouse input so clicks cannot attack behind it. */
-static HRESULT WINAPI filtered_mouse_state(void *device, DWORD size, void *data)
-{
-    HRESULT result = game_get_mouse_state(device, size, data);
-    if (SUCCEEDED(result) && data && size == 16 && InterlockedCompareExchange(&panel_input_open, 0, 0))
-        memset((BYTE *)data + 12, 0, 4);
-    return result;
-}
-
-static HRESULT WINAPI filtered_mouse_data(void *device, DWORD size, void *data, DWORD *count, DWORD flags)
-{
-    HRESULT result = game_get_mouse_data(device, size, data, count, flags);
-    if (SUCCEEDED(result) && data && count && size == sizeof(InputEvent) &&
-        InterlockedCompareExchange(&panel_input_open, 0, 0)) {
-        InputEvent *events = data;
-        DWORD kept = 0;
-        for (DWORD i = 0; i < *count; ++i)
-            if (!skill_mouse_button_offset(events[i].offset)) events[kept++] = events[i];
-        *count = kept;
-    }
-    return result;
-}
-
-static HRESULT WINAPI filter_input_device(void *input, REFGUID device_id, void **device, IUnknown *outer)
-{
-    HRESULT result = game_create_input_device(input, device_id, device, outer);
-    if (FAILED(result) || !device || !*device || !device_id) return result;
-    void **copy;
-    if (!memcmp(device_id, &system_keyboard, sizeof(GUID))) {
-        copy = keyboard_vtable;
-    } else if (!memcmp(device_id, &system_mouse, sizeof(GUID))) {
-        copy = mouse_vtable;
-    } else return result;
-    void ***vtable = (void ***)(*device);
-    if (*vtable != copy) {
-        memcpy(copy, *vtable, sizeof(keyboard_vtable));
-        if (copy == keyboard_vtable) {
-            game_get_keyboard_state = (InputGetDeviceState)copy[9];
-            game_get_keyboard_data = (InputGetDeviceData)copy[10];
-            copy[9] = filtered_device_state;
-            copy[10] = filtered_device_data;
-        } else {
-            game_get_mouse_state = (InputGetDeviceState)copy[9];
-            game_get_mouse_data = (InputGetDeviceData)copy[10];
-            copy[9] = filtered_mouse_state;
-            copy[10] = filtered_mouse_data;
-        }
-        *vtable = copy;
-    }
-    return result;
-}
-
 HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, REFIID iid, void **result, IUnknown *outer)
 {
     static HRESULT (WINAPI *forward)(HINSTANCE, DWORD, REFIID, void **, IUnknown *);
@@ -482,17 +396,7 @@ HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, REFIID iid,
             return E_FAIL;
         }
     }
-    const HRESULT status = forward(instance, version, iid, result, outer);
-    if (SUCCEEDED(status) && result && *result) {
-        void ***vtable = (void ***)(*result);
-        if (*vtable != input_vtable) {
-            memcpy(input_vtable, *vtable, sizeof(input_vtable));
-            game_create_input_device = (InputCreateDevice)input_vtable[3];
-            input_vtable[3] = filter_input_device;
-            *vtable = input_vtable;
-        }
-    }
-    return status;
+    return forward(instance, version, iid, result, outer);
 }
 
 BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, void *reserved)
