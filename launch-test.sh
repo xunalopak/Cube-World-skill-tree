@@ -9,10 +9,10 @@ flock -n 9 || { printf '%s\n' 'The test copy is already running.' >&2; exit 1; }
 export WINEPREFIX="$PWD/.wine"
 export WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='
 export WINEDEBUG=${WINEDEBUG:--all,err+seh,+debugstr}
-mkdir -p journaux
-journal=$(mktemp 'journaux/session-XXXXXX.log')
-printf 'Journal de test dans %s/%s\n' "$PWD" "$journal"
+mkdir -p logs
+journal=$(mktemp 'logs/session-XXXXXX.log')
+printf 'Test log: %s/%s\n' "$PWD" "$journal"
 status=0
 wine ./Cube.exe 2>&1 | tee "$journal" || status=$?
-printf 'Code de sortie de Wine %d\n' "$status" | tee -a "$journal"
+printf 'Wine exit code %d\n' "$status" | tee -a "$journal"
 exit "$status"
