@@ -13,6 +13,7 @@ _Static_assert(offsetof(EffectVoxel, color) == 0x44 && offsetof(EffectVoxel, mat
                offsetof(EffectVoxel, lifetime) == 0xb4 && sizeof(EffectVoxel) == 0xb8,
                "Alpha client particle layout");
 
+/* Append one bounded-lifetime voxel to the game's local particle list. */
 static void emit_voxel(Position position, int color, float scale, int lifetime,
                        float vx, float vy, float vz)
 {
@@ -38,12 +39,14 @@ static void emit_voxel(Position position, int color, float scale, int lifetime,
 }
 
 /* Emit an unmoving voxel that expires after the requested lifetime. */
+/* Emit one stationary voxel. */
 static void voxel(Position position, int color, float scale, int lifetime)
 {
     emit_voxel(position, color, scale, lifetime, 0, 0, 0);
 }
 
 /* Fill a beam with evenly spaced voxels, capped to keep casts bounded. */
+/* Draw a capped line of voxels between two world positions. */
 static void beam(Position from, Position to, int color, float scale, int lifetime)
 {
     float x, y, z;
@@ -61,6 +64,7 @@ static const int pulse_ms = 180, shape_ms = 205;
 static const float banner_radius = 17, trap_radius = 3.5f;
 
 /* Draw a circular outline around a center point. */
+/* Draw an even circular outline using stationary voxels. */
 static void ring(Position center, float radius, float height, double phase, unsigned points,
                  int color, float scale, int lifetime)
 {
@@ -72,6 +76,7 @@ static void ring(Position center, float radius, float height, double phase, unsi
 }
 
 /* Launch a ring of animated voxels outward from a burst center. */
+/* Launch a ring of animated voxels outward from an impact. */
 static void burst(Position center, float speed, unsigned points, int color, float scale, int lifetime)
 {
     for (unsigned i = 0; i < points; ++i) {
@@ -84,6 +89,7 @@ static void burst(Position center, float speed, unsigned points, int color, floa
 }
 
 /* Draw a curved, raised melee arc between two positions. */
+/* Draw a curved, raised melee arc with a bright edge. */
 static void slash(Position from, Position to, float bend, int color, int lifetime)
 {
     float x, y, z;
@@ -102,6 +108,7 @@ static void slash(Position from, Position to, float bend, int color, int lifetim
 }
 
 /* Draw the animated pennant and a ground-level outline of the banner radius. */
+/* Render the waving banner and its ground-level protection boundary. */
 static void banner_shape(Position center, DWORD now)
 {
     double phase = (now % 2400) * full_turn / 2400;
@@ -140,6 +147,7 @@ static void banner_shape(Position center, DWORD now)
 }
 
 /* Draw the departure and landing portals for Shadow Step. */
+/* Render the paired portals and trail of a shadow teleport. */
 static void shadow_shape(Position from, Position to, BOOL improved)
 {
     float x, y, z;
@@ -158,6 +166,7 @@ static void shadow_shape(Position from, Position to, BOOL improved)
 }
 
 /* Draw the expanding smoke ring and sparks from Blind Powder. */
+/* Render the expanding smoke ring and sparks from Blind Powder. */
 static void powder_shape(Position center, BOOL improved)
 {
     ring(center, 8, 0.25f, 0, 28, improved ? 0xae8ed8 : 0xb9a7ce, 0.35f, 360);
@@ -166,6 +175,7 @@ static void powder_shape(Position center, BOOL improved)
 }
 
 /* Draw a spiraling tracer and forked arrowhead for Piercing Shot. */
+/* Render a spiraling tracer and forked arrowhead for Piercing Shot. */
 static void shot_shape(Position from, Position to, float ax, float ay, BOOL improved)
 {
     float x, y, z;
@@ -184,6 +194,7 @@ static void shot_shape(Position from, Position to, float ax, float ay, BOOL impr
 }
 
 /* Draw the armed root sigil above its ground-level placement. */
+/* Render the glowing armed-root sigil at the trap location. */
 static void trap_shape(Position center, DWORD now)
 {
     double phase = (now % 3600) * full_turn / 3600;
@@ -201,6 +212,7 @@ static void trap_shape(Position center, DWORD now)
 }
 
 /* Draw curling roots around a trapped target. */
+/* Render curling roots climbing around a trapped target. */
 static void root_cage(Position center, unsigned arms, int lifetime)
 {
     for (unsigned arm = 0; arm < arms; ++arm) {
@@ -216,6 +228,7 @@ static void root_cage(Position center, unsigned arms, int lifetime)
 }
 
 /* Build a jagged bolt, small forks, and an impact burst for one bounce. */
+/* Render a jagged lightning hop with forks and an impact burst. */
 static void lightning_bolt(Position from, Position to, unsigned hop, BOOL improved)
 {
     float x, y, z;
@@ -240,6 +253,7 @@ static void lightning_bolt(Position from, Position to, unsigned hop, BOOL improv
 }
 
 /* Draw the orbiting six-sided crystal around a shielded ally. */
+/* Render a rotating six-sided crystal around a shielded ally. */
 static void prism_shape(Position center, DWORD now, BOOL improved)
 {
     double phase = (now % 2900) * full_turn / 2900;

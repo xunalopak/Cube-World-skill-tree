@@ -26,6 +26,7 @@ static BYTE *image;
 static ApplyHit apply_hit;
 __attribute__((used, unused)) static void *init_drop_list;
 static HWND game_window;
+static float skill_panel_scale = 1.0f;
 
 static CombatState combat;
 static PlayerState state;
@@ -229,11 +230,13 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     int click_branch = 0;
     if (click_edge && state.open && GetCursorPos(&cursor) && ScreenToClient(game_window, &cursor) &&
         GetClientRect(game_window, &client)) {
-        int left = (client.right - client.left - PANEL_WIDTH) / 2;
-        int top = (client.bottom - client.top - PANEL_HEIGHT) / 2;
-        if (cursor.x >= left + 20 && cursor.x < left + PANEL_WIDTH - 20) {
-            if (cursor.y >= top + 105 && cursor.y < top + 248) click_branch = 1;
-            if (cursor.y >= top + 263 && cursor.y < top + 406) click_branch = 2;
+        int left = (client.right - client.left - (int)(PANEL_WIDTH * skill_panel_scale)) / 2;
+        int top = (client.bottom - client.top - (int)(PANEL_HEIGHT * skill_panel_scale)) / 2;
+        int panel_x = (int)((cursor.x - left) / skill_panel_scale);
+        int panel_y = (int)((cursor.y - top) / skill_panel_scale);
+        if (panel_x >= 20 && panel_x < PANEL_WIDTH - 20) {
+            if (panel_y >= 105 && panel_y < 248) click_branch = 1;
+            if (panel_y >= 263 && panel_y < 406) click_branch = 2;
         }
     }
     const DWORD now = GetTickCount();
@@ -241,7 +244,7 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     if (state.open && (first || second || reset || click_branch)) {
         state.in_town = near_shop(world, FIELD(Position, state.player, 0x10));
         if (reset) {
-            if (!state.in_town) notify(L"Reset near a town merchant.", now);
+            if (!state.in_town) notify(L"Reset your path near a town merchant.", now);
             else if (save_branch(0)) {
                 state.branch = 0;
                 memset(&combat, 0, sizeof(combat));

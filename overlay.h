@@ -64,6 +64,10 @@ static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
 static int paint_skill_tree(HDC dc, DWORD now)
 {
     static const wchar_t *roles[] = {L"", L"WARRIOR", L"RANGER", L"MAGE", L"ROGUE"};
+    static const wchar_t *paths[4][2] = {
+        {L"VANGUARD", L"BANNER KNIGHT"}, {L"MARKSMAN", L"TRAPPER"},
+        {L"STORMCALLER", L"SPELLGUARD"}, {L"SHADOWBLADE", L"SABOTEUR"}
+    };
     const COLORREF gold = RGB(246, 190, 88), white = RGB(242, 240, 229);
     const COLORREF muted = RGB(160, 169, 180), green = RGB(130, 212, 125);
     wchar_t text[150];
@@ -97,7 +101,7 @@ static int paint_skill_tree(HDC dc, DWORD now)
         FillRect(dc, &card_rect, card);
         DeleteObject(card);
         Rectangle(dc, 21, row + 1, PANEL_WIDTH - 21, row + 142);
-        line(dc, 39, row + 25, accent, branch ? L"PATH  II" : L"PATH  I");
+        line(dc, 34, row + 25, accent, paths[state.role - 1][branch]);
         line(dc, 45, row + 67, unlocked ? green : muted, L"5");
         MoveToEx(dc, 69, row + 72, NULL);
         LineTo(dc, 126, row + 72);
@@ -167,6 +171,10 @@ static void render_panel(IDirect3DDevice9 *device)
     D3DVIEWPORT9 viewport;
     if (FAILED(IDirect3DDevice9_GetViewport(device, &viewport)) || viewport.Width < 360 || viewport.Height < 290)
         return;
+    const float width_scale = (float)viewport.Width / PANEL_WIDTH;
+    const float height_scale = (float)viewport.Height / PANEL_HEIGHT;
+    skill_panel_scale = width_scale < height_scale ? width_scale : height_scale;
+    if (skill_panel_scale > 1.0f) skill_panel_scale = 1.0f;
 
     BITMAPINFO bitmap_info = {0};
     bitmap_info.bmiHeader.biSize = sizeof(bitmap_info.bmiHeader);
@@ -209,13 +217,15 @@ static void render_panel(IDirect3DDevice9 *device)
             IDirect3DTexture9_UnlockRect(texture, 0);
             IDirect3DStateBlock9 *restore = NULL;
             if (SUCCEEDED(IDirect3DDevice9_CreateStateBlock(device, D3DSBT_ALL, &restore))) {
-                float x = (float)viewport.X + ((float)viewport.Width - PANEL_WIDTH) * 0.5f;
-                float y = (float)viewport.Y + ((float)viewport.Height - height) * 0.5f;
-                float width = PANEL_WIDTH;
+                float width = PANEL_WIDTH * skill_panel_scale;
+                float draw_height = height * skill_panel_scale;
+                float x = (float)viewport.X + ((float)viewport.Width - width) * 0.5f;
+                float y = (float)viewport.Y + ((float)viewport.Height - draw_height) * 0.5f;
                 float v = (float)height / PANEL_HEIGHT;
                 struct { float x, y, z, rhw, u, v; } quad[] = {
                     {x, y, 0, 1, 0, 0}, {x + width, y, 0, 1, 1, 0},
-                    {x, y + height, 0, 1, 0, v}, {x + width, y + height, 0, 1, 1, v},
+                    {x, y + draw_height, 0, 1, 0, v},
+                    {x + width, y + draw_height, 0, 1, 1, v},
                 };
                 IDirect3DDevice9_SetVertexShader(device, NULL);
                 IDirect3DDevice9_SetPixelShader(device, NULL);

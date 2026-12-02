@@ -9,6 +9,7 @@ static Position position_of(void *entity) { return FIELD(Position, entity, 0x10)
 static uint64_t id_of(void *entity) { return FIELD(uint64_t, entity, 8); }
 
 /* Read the health limit reported by the game and ignore invalid values. */
+/* Read the target health limit, falling back when the engine returns invalid data. */
 static float max_hp(void *entity)
 {
     float hp = ((float (__thiscall *)(void *))AT(0x444db0))(entity);
@@ -16,6 +17,7 @@ static float max_hp(void *entity)
 }
 
 /* Check horizontal radius and vertical tolerance around a point. */
+/* Check a horizontal radius and vertical tolerance around a position. */
 static BOOL within(Position center, Position point, float radius, float height)
 {
     float x, y, z;
@@ -24,6 +26,7 @@ static BOOL within(Position center, Position point, float radius, float height)
 }
 
 /* Add a world-space offset using the game's 16.16 fixed-point coordinates. */
+/* Apply a world-space offset to 16.16 fixed-point coordinates. */
 static Position offset_position(Position p, float x, float y, float z)
 {
     p.x += (int64_t)(x * 65536.0f);
@@ -33,6 +36,7 @@ static Position offset_position(Position p, float x, float y, float z)
 }
 
 /* Look up a voxel and use 31 for missing or unloaded terrain. */
+/* Query a voxel and treat missing or unloaded terrain as blocked. */
 static unsigned block_type(Position p)
 {
     typedef BYTE *(__thiscall *LookupBlock)(void *, int64_t, int64_t, int64_t, void *);
@@ -43,6 +47,7 @@ static unsigned block_type(Position p)
 #include "effets.h"
 
 /* Sample the path between two points to check for blocking voxels. */
+/* Sample the segment for solid voxels before allowing movement or targeting. */
 static BOOL clear_path(Position from, Position to)
 {
     float x, y, z;
@@ -57,12 +62,14 @@ static BOOL clear_path(Position from, Position to)
 }
 
 /* Check visibility between entity-height points. */
+/* Check line of sight between two entity-height positions. */
 static BOOL visible(Position from, Position to)
 {
     return clear_path(offset_position(from, 0, 0, 1.5f), offset_position(to, 0, 0, 1.5f));
 }
 
 /* Convert the game's yaw angle to a horizontal unit vector. */
+/* Convert the player's yaw angle to a horizontal unit vector. */
 static void aim_direction(float *x, float *y)
 {
     const float radians = FIELD(float, controller(), 0x1b8) * 0.01745329252f;
@@ -72,6 +79,7 @@ static void aim_direction(float *x, float *y)
 }
 
 /* An ally is the player or their living companion. */
+/* Recognize the local player and their living pet as valid allies. */
 static BOOL ally(void *target)
 {
     if (!target || FIELD(float, target, 0x16c) <= 0) return FALSE;
@@ -121,6 +129,7 @@ static unsigned nearby(Position origin, float radius, float height, float aim_x,
 }
 
 /* Resolve the selected hostile target or find one in the player's facing cone. */
+/* Prefer the selected enemy, then search the player's forward cone. */
 static void *aim_enemy(float range, float height)
 {
     Position origin = position_of(state.player);
@@ -171,6 +180,7 @@ static BOOL strike(void *target, void *effects, void *drops, float damage, int s
 }
 
 /* Spend a recent block to counterattack the enemy that supplied it. */
+/* Counterattack the last enemy whose strike the player blocked. */
 static BOOL riposte(void *effects, void *drops, DWORD now)
 {
     if (!pending(now, state.block_until)) {
@@ -195,6 +205,7 @@ static BOOL riposte(void *effects, void *drops, DWORD now)
 }
 
 /* Protect nearby allies with a banner and knock back enemies when upgraded. */
+/* Place a timed protective banner and repel nearby enemies when upgraded. */
 static BOOL banner(void *effects, void *drops, DWORD now)
 {
     const BOOL improved = state.level >= 10;
@@ -212,6 +223,7 @@ static BOOL banner(void *effects, void *drops, DWORD now)
 }
 
 /* Move to a clear landing point behind the aimed target. */
+/* Find a clear landing point behind the aimed target and teleport there. */
 static BOOL shadow_step(void *effects, void *drops, DWORD now)
 {
     (void)effects;
@@ -244,6 +256,7 @@ static BOOL shadow_step(void *effects, void *drops, DWORD now)
 }
 
 /* Interrupt nearby hostile attacks and apply the level-10 slow. */
+/* Interrupt nearby hostile attacks and apply the upgrade slow. */
 static BOOL powder(void *effects, void *drops, DWORD now)
 {
     (void)now;
@@ -266,6 +279,7 @@ static BOOL powder(void *effects, void *drops, DWORD now)
 }
 
 /* Strike hostile targets along the aiming ray, in nearest-first order. */
+/* Strike hostiles along the arrow ray from nearest to farthest. */
 static BOOL piercing_shot(void *effects, void *drops, DWORD now)
 {
     (void)now;
@@ -303,6 +317,7 @@ static BOOL piercing_shot(void *effects, void *drops, DWORD now)
 }
 
 /* Place a timed trap ahead of the player. */
+/* Arm a timed root trap at a clear position in front of the player. */
 static BOOL root_trap(void *effects, void *drops, DWORD now)
 {
     (void)effects;
@@ -321,6 +336,7 @@ static BOOL root_trap(void *effects, void *drops, DWORD now)
 }
 
 /* Chain native impacts through nearby hostiles, avoiding previous targets. */
+/* Chain native combat impacts through nearby enemies. */
 static BOOL chain_lightning(void *effects, void *drops, DWORD now)
 {
     (void)now;
@@ -347,6 +363,7 @@ static BOOL chain_lightning(void *effects, void *drops, DWORD now)
 }
 
 /* Assign a timed damage-absorption shield to an ally. */
+/* Start or refresh a timed damage-absorption shield on one ally. */
 static void shield(unsigned index, void *target, float capacity, DWORD until)
 {
     combat.shields[index].target = id_of(target);
@@ -355,6 +372,7 @@ static void shield(unsigned index, void *target, float capacity, DWORD until)
 }
 
 /* Protect the selected ally, the player, or an additional nearby companion. */
+/* Shield the selected ally or self, adding a second shield when upgraded. */
 static BOOL prism(void *effects, void *drops, DWORD now)
 {
     (void)effects;
