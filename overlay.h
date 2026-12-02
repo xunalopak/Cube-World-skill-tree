@@ -29,6 +29,13 @@ static void line(HDC dc, int left, int top, COLORREF color, const wchar_t *text)
     TextOutW(dc, left, top, text, (int)wcslen(text));
 }
 
+/* Wrap descriptions inside their card column so long upgrades stay readable. */
+static void paragraph(HDC dc, RECT bounds, COLORREF color, const wchar_t *text)
+{
+    SetTextColor(dc, color);
+    DrawTextW(dc, text, -1, &bounds, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+}
+
 /* Load the generated atlas beside the test executable and draw one icon cell. */
 static void draw_skill_icon(HDC dc, SkillIcon icon, int x, int y, int size)
 {
@@ -104,7 +111,8 @@ static int paint_skill_tree(HDC dc, DWORD now)
         Ellipse(dc, 587, row + 66, 599, row + 78);
         line(dc, 606, row + 56, state.level >= 10 && selected ? green : muted,
              selected && state.level >= 10 ? L"UNLOCKED" : L"LEVEL 10");
-        line(dc, 606, row + 81, muted, spell->upgrade);
+        RECT upgrade = {606, row + 81, 756, row + 133};
+        paragraph(dc, upgrade, muted, spell->upgrade);
         line(dc, 771, row + 62, selected ? gold : unlocked ? green : muted,
              selected ? L"SELECTED" : !unlocked ? L"LOCKED" :
              state.branch ? L"RESET IN TOWN" : L"AVAILABLE");
@@ -135,7 +143,7 @@ static int paint_panel(HDC dc, DWORD now)
         } else {
             const wchar_t *prompt = spell->cast == riposte && !pending(now, state.block_until) ?
                                     L"Block an attack" : L"Ready";
-            wsprintfW(text, L"F7 %s  ·  %s       F8 Arbre", spell->name, prompt);
+            wsprintfW(text, L"F7 %s  ·  %s       F8 Skill Tree", spell->name, prompt);
             line(dc, 12, 8, white, text);
         }
     } else line(dc, 12, 8, gray, L"F8 Skill Tree");
@@ -143,7 +151,7 @@ static int paint_panel(HDC dc, DWORD now)
     else if (pending(now, combat.banner_until)) line(dc, 12, 29, amber, L"Banner active");
     else if (pending(now, combat.trap_until)) line(dc, 12, 29, amber, L"Root Trap placed");
     else if (pending(now, combat.shields[0].until) || pending(now, combat.shields[1].until))
-        line(dc, 12, 29, amber, L"Prisme protecteur actif");
+        line(dc, 12, 29, amber, L"Protective Prism active");
     else return 38;
     return 56;
 }
