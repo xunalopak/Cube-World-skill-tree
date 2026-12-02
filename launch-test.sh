@@ -2,7 +2,7 @@
 set -euo pipefail
 CDPATH= cd -- "$(dirname -- "$0")/copie-test"
 if [[ ../build/ArbreAlpha.dll -nt dinput8.dll ]]; then
-    ../preparer-test.sh
+    ../prepare-test.sh
 fi
 exec 9> .verrou
 flock -n 9 || { printf '%s\n' 'La copie de test est déjà ouverte.' >&2; exit 1; }

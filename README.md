@@ -9,7 +9,7 @@ Le mod cible `Cube.exe` Alpha 0.1.1 en 32 bits. Utiliser une installation du jeu
 Après avoir préparé la copie de test, lancer le jeu depuis le dépôt. Si une DLL a été recompilée depuis le dernier lancement, le lanceur l’installe dans la copie de test avant d’ouvrir le jeu.
 
 ```bash
-./lancer-test.sh
+./launch-test.sh
 ```
 
 Lancer une partie solo avec un des personnages précréés, puis choisir le monde **Entrainement**. Les profils **N5** servent à tester les sorts de base. Les profils **N10** activent aussi leurs améliorations. Le guerrier a une épée, un bouclier et la spécialisation défensive.
@@ -32,11 +32,11 @@ Depuis ce dossier, avec `clang`, `lld-link`, les en-têtes et bibliothèques d�
 
 ```bash
 ./build.sh
-./preparer-test.sh "/chemin/vers/Cube World Alpha"
-./lancer-test.sh
+./prepare-test.sh "/chemin/vers/Cube World Alpha"
+./launch-test.sh
 ```
 
-`build.sh` produit `build/ArbreAlpha.dll`. Il accepte `WINE_INCLUDE_DIR` et `WINE_PE32_LIB_DIR` si Wine est installé ailleurs. `preparer-test.sh` installe la DLL sous le nom `dinput8.dll` dans `copie-test`. Au chargement, elle transmet les appels DirectInput à la DLL système de Wine. Pour une installation manuelle, placer cette DLL à côté de la **copie** de `Cube.exe` et lancer le jeu avec `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. La branche de chaque personnage est dans un fichier `Save/ArbreAlpha-*.txt` du dossier de jeu où il a été choisi. La copie de test utilise ses propres sauvegardes et son propre préfixe Wine.
+`build.sh` produit `build/ArbreAlpha.dll`. Il accepte `WINE_INCLUDE_DIR` et `WINE_PE32_LIB_DIR` si Wine est installé ailleurs. `prepare-test.sh` installe la DLL sous le nom `dinput8.dll` dans `copie-test`. Au chargement, elle transmet les appels DirectInput à la DLL système de Wine. Pour une installation manuelle, placer cette DLL à côté de la **copie** de `Cube.exe` et lancer le jeu avec `WINEDLLOVERRIDES='dinput8=n,b;mscoree,mshtml='`. La branche de chaque personnage est dans un fichier `Save/ArbreAlpha-*.txt` du dossier de jeu où il a été choisi. La copie de test utilise ses propres sauvegardes et son propre préfixe Wine.
 
 ## Vérifier les effets
 

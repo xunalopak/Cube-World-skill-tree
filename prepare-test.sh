@@ -23,7 +23,7 @@ if [ "$#" -gt 0 ] || [ ! -f "$test_dir/Cube.exe" ]; then
     )
 fi
 (cd "$test_dir" && verify_cube)
-python3 "$mod_dir/personnage-test.py" "$test_dir/Save"
+python3 "$mod_dir/test-characters.py" "$test_dir/Save"
 staged=$(mktemp "$test_dir/dinput8.dll.XXXXXX")
 trap 'rm -f -- "$staged"' EXIT
 cp -- "$mod_dir/build/ArbreAlpha.dll" "$staged"
