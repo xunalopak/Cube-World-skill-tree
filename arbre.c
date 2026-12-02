@@ -261,7 +261,7 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     if (!state.online) advance_spells(effects, drops, now);
     if (!cast || state.open) return;
     if (state.online) { notify(L"Active spells are available in solo play.", now); log_progress("coop cast ignored"); return; }
-    if (state.level < 5 || !state.branch) { notify(L"Open the skill tree with X to unlock a spell.", now); return; }
+    if (state.level < 5 || !state.branch) return;
     if (state.branch > 2 || pending(now, state.ready_at) || FIELD(float, state.player, 0x16c) <= 0 ||
         FIELD(int, state.player, 0x12c) > 0) return;
     const Spell *spell = current_spell();
@@ -378,6 +378,86 @@ static BOOL install(void)
     return ready;
 }
 
+typedef HRESULT (WINAPI *InputCreateDevice)(void *, REFGUID, void **, IUnknown *);
+typedef HRESULT (WINAPI *InputGetDeviceState)(void *, DWORD, void *);
+typedef HRESULT (WINAPI *InputGetDeviceData)(void *, DWORD, void *, DWORD *, DWORD);
+typedef struct { DWORD offset, data, timestamp, sequence, app_data; } InputEvent;
+static void *input_vtable[11], *keyboard_vtable[31], *mouse_vtable[31];
+static InputCreateDevice game_create_input_device;
+static InputGetDeviceState game_get_keyboard_state, game_get_mouse_state;
+static InputGetDeviceData game_get_keyboard_data, game_get_mouse_data;
+static const GUID system_keyboard = {0x6f1d2b61, 0xd5a0, 0x11cf,
+                                    {0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
+static const GUID system_mouse = {0x6f1d2b60, 0xd5a0, 0x11cf,
+                                 {0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
+
+/* shortcut: filter standard system device formats; revisit if Cube changes its DirectInput data format. */
+/* Hide DIK_X from Cube while leaving GetAsyncKeyState available to the mod. */
+static HRESULT WINAPI filtered_device_state(void *device, DWORD size, void *data)
+{
+    HRESULT result = game_get_keyboard_state(device, size, data);
+    if (SUCCEEDED(result) && data && size == 256) ((BYTE *)data)[0x2d] = 0;
+    return result;
+}
+
+static HRESULT WINAPI filtered_device_data(void *device, DWORD size, void *data, DWORD *count, DWORD flags)
+{
+    HRESULT result = game_get_keyboard_data(device, size, data, count, flags);
+    if (SUCCEEDED(result) && data && count && size == sizeof(InputEvent)) {
+        InputEvent *events = data;
+        DWORD kept = 0;
+        for (DWORD i = 0; i < *count; ++i)
+            if (events[i].offset != 0x2d) events[kept++] = events[i];
+        *count = kept;
+    }
+    return result;
+}
+
+/* Make the custom panel modal to mouse input so clicks cannot attack behind it. */
+static HRESULT WINAPI filtered_mouse_state(void *device, DWORD size, void *data)
+{
+    HRESULT result = game_get_mouse_state(device, size, data);
+    if (SUCCEEDED(result) && data && size == 16 && InterlockedCompareExchange(&panel_input_open, 0, 0))
+        memset(data, 0, size);
+    return result;
+}
+
+static HRESULT WINAPI filtered_mouse_data(void *device, DWORD size, void *data, DWORD *count, DWORD flags)
+{
+    HRESULT result = game_get_mouse_data(device, size, data, count, flags);
+    if (SUCCEEDED(result) && count && InterlockedCompareExchange(&panel_input_open, 0, 0)) *count = 0;
+    return result;
+}
+
+static HRESULT WINAPI filter_input_device(void *input, REFGUID device_id, void **device, IUnknown *outer)
+{
+    HRESULT result = game_create_input_device(input, device_id, device, outer);
+    if (FAILED(result) || !device || !*device || !device_id) return result;
+    void **copy;
+    if (!memcmp(device_id, &system_keyboard, sizeof(GUID))) {
+        copy = keyboard_vtable;
+    } else if (!memcmp(device_id, &system_mouse, sizeof(GUID))) {
+        copy = mouse_vtable;
+    } else return result;
+    void ***vtable = (void ***)(*device);
+    if (*vtable != copy) {
+        memcpy(copy, *vtable, sizeof(keyboard_vtable));
+        if (copy == keyboard_vtable) {
+            game_get_keyboard_state = (InputGetDeviceState)copy[9];
+            game_get_keyboard_data = (InputGetDeviceData)copy[10];
+            copy[9] = filtered_device_state;
+            copy[10] = filtered_device_data;
+        } else {
+            game_get_mouse_state = (InputGetDeviceState)copy[9];
+            game_get_mouse_data = (InputGetDeviceData)copy[10];
+            copy[9] = filtered_mouse_state;
+            copy[10] = filtered_mouse_data;
+        }
+        *vtable = copy;
+    }
+    return result;
+}
+
 HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, REFIID iid, void **result, IUnknown *outer)
 {
     static HRESULT (WINAPI *forward)(HINSTANCE, DWORD, REFIID, void **, IUnknown *);
@@ -395,7 +475,17 @@ HRESULT WINAPI DirectInput8Create(HINSTANCE instance, DWORD version, REFIID iid,
             return E_FAIL;
         }
     }
-    return forward(instance, version, iid, result, outer);
+    const HRESULT status = forward(instance, version, iid, result, outer);
+    if (SUCCEEDED(status) && result && *result) {
+        void ***vtable = (void ***)(*result);
+        if (*vtable != input_vtable) {
+            memcpy(input_vtable, *vtable, sizeof(input_vtable));
+            game_create_input_device = (InputCreateDevice)input_vtable[3];
+            input_vtable[3] = filter_input_device;
+            *vtable = input_vtable;
+        }
+    }
+    return status;
 }
 
 BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, void *reserved)

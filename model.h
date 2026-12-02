@@ -1,10 +1,21 @@
 typedef struct { int64_t x, y, z; } Position;
 enum { PANEL_WIDTH = 325, PANEL_HEIGHT = 491 };
 
+/* Check whether a client-space mouse point lies inside the centered skill panel. */
+static BOOL skill_panel_contains(int x, int y, int client_width, int client_height, float scale)
+{
+    if (scale <= 0) return FALSE;
+    const int width = (int)(PANEL_WIDTH * scale);
+    const int height = (int)(PANEL_HEIGHT * scale);
+    const int left = (client_width - width) / 2;
+    const int top = (client_height - height) / 2;
+    return x >= left && x < left + width && y >= top && y < top + height;
+}
+
 /* Map client mouse coordinates to the selected branch card at the rendered scale. */
 static int skill_branch_at(int x, int y, int client_width, int client_height, float scale)
 {
-    if (scale <= 0) return 0;
+    if (!skill_panel_contains(x, y, client_width, client_height, scale)) return 0;
     const int left = (client_width - (int)(PANEL_WIDTH * scale)) / 2;
     const int top = (client_height - (int)(PANEL_HEIGHT * scale)) / 2;
     const int panel_x = (int)((x - left) / scale);

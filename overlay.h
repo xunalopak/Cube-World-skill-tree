@@ -7,43 +7,62 @@ static const SkillIcon spell_icons[4][2] = {
 };
 static HBITMAP skill_atlas;
 static WNDPROC previous_window_proc;
-static BOOL swallow_left_up;
+static unsigned swallowed_mouse_buttons;
 
 static IDirect3D9 *(WINAPI *game_create_d3d)(UINT);
 static HRESULT (WINAPI *game_create_device)(IDirect3D9 *, UINT, D3DDEVTYPE, HWND, DWORD,
                                            D3DPRESENT_PARAMETERS *, IDirect3DDevice9 **);
 static HRESULT (WINAPI *game_end_scene)(IDirect3DDevice9 *);
 
-/* Consume clicks on skill cards before the game interprets them as attacks. */
+/* Keep panel clicks out of combat input and hide the native skills menu key. */
 static LRESULT CALLBACK skill_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     WNDPROC previous = previous_window_proc;
-    if (message == WM_LBUTTONDOWN && InterlockedCompareExchange(&panel_input_open, 0, 0)) {
-        RECT client;
-        if (GetClientRect(window, &client)) {
-            int scale = InterlockedCompareExchange(&panel_input_scale, 0, 0);
-            int branch = skill_branch_at((short)LOWORD(lparam), (short)HIWORD(lparam),
-                                         client.right - client.left, client.bottom - client.top,
-                                         (float)scale / 1000.0f);
-            if (branch) {
-                InterlockedExchange(&pending_skill_click, branch);
-                swallow_left_up = TRUE;
-                return 0;
+    if ((message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN ||
+         message == WM_SYSKEYUP || message == WM_CHAR || message == WM_SYSCHAR) &&
+        (wparam == 'X' || wparam == 'x')) return 0;
+    const BOOL panel_open = InterlockedCompareExchange(&panel_input_open, 0, 0);
+    const BOOL down = message >= WM_LBUTTONDOWN && message <= WM_MBUTTONDBLCLK ?
+                      message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN ||
+                      message == WM_LBUTTONDBLCLK || message == WM_RBUTTONDBLCLK || message == WM_MBUTTONDBLCLK :
+                      message == WM_XBUTTONDOWN || message == WM_XBUTTONDBLCLK;
+    const BOOL up = message == WM_LBUTTONUP || message == WM_RBUTTONUP || message == WM_MBUTTONUP ||
+                    message == WM_XBUTTONUP;
+    unsigned button = message >= WM_LBUTTONDOWN && message <= WM_LBUTTONDBLCLK ? 1u :
+                      message >= WM_RBUTTONDOWN && message <= WM_RBUTTONDBLCLK ? 2u :
+                      message >= WM_MBUTTONDOWN && message <= WM_MBUTTONDBLCLK ? 4u :
+                      message >= WM_XBUTTONDOWN && message <= WM_XBUTTONDBLCLK ?
+                          (HIWORD(wparam) == XBUTTON1 ? 8u : 16u) : 0u;
+    if (panel_open && message == WM_MOUSEMOVE) return 0;
+    if (panel_open && down) {
+        if (message == WM_LBUTTONDOWN) {
+            RECT client;
+            if (GetClientRect(window, &client)) {
+                const int scale = InterlockedCompareExchange(&panel_input_scale, 0, 0);
+                const int x = (short)LOWORD(lparam), y = (short)HIWORD(lparam);
+                const int branch = skill_branch_at(x, y, client.right - client.left, client.bottom - client.top,
+                                                   (float)scale / 1000.0f);
+                if (branch) InterlockedExchange(&pending_skill_click, branch);
             }
         }
-    } else if (message == WM_LBUTTONUP && swallow_left_up) {
-        swallow_left_up = FALSE;
+        swallowed_mouse_buttons |= button;
+        SetCapture(window);
         return 0;
-    }
+    } else if (up && (swallowed_mouse_buttons & button)) {
+        swallowed_mouse_buttons &= ~button;
+        if (!swallowed_mouse_buttons) ReleaseCapture();
+        return 0;
+    } else if (panel_open && message == WM_MOUSEWHEEL) return 0;
+    if (message == WM_CAPTURECHANGED) swallowed_mouse_buttons = 0;
     if (message == WM_NCDESTROY) {
         previous_window_proc = NULL;
-        swallow_left_up = FALSE;
+        swallowed_mouse_buttons = 0;
     }
     return previous ? CallWindowProcW(previous, window, message, wparam, lparam)
                     : DefWindowProcW(window, message, wparam, lparam);
 }
 
-/* Subclass the game window once so skill-card clicks do not reach combat input. */
+/* Subclass the game window once so modal skill-tree input stays out of gameplay. */
 static void attach_skill_window(HWND window)
 {
     if (!window || (window == game_window && previous_window_proc)) return;

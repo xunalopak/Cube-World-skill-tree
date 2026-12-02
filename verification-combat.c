@@ -186,6 +186,9 @@ int main(void)
     assert(skill_branch_at(398, 192, 800, 600, 0.8f) == 2);
     assert(skill_branch_at(364, 192, 800, 600, 0.8f) == 0);
     assert(skill_branch_at(334, 192, 800, 600, 0.0f) == 0);
+    assert(skill_panel_contains(595, 224, 1280, 720, 1.0f));
+    assert(!skill_panel_contains(100, 224, 1280, 720, 1.0f));
+    assert(!skill_panel_contains(595, 224, 1280, 720, 0.0f));
     FIELD(uint32_t, gc, 0x800874) = 2;
     assert(!frontend_visible(gc, widget_visible));
     FIELD(uint32_t, gc, 0x800888) = 1;
