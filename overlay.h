@@ -7,11 +7,56 @@ static const SkillIcon spell_icons[4][2] = {
     {{0, 2}, {0, 3}}, {{1, 2}, {1, 3}}, {{2, 2}, {2, 3}}, {{3, 2}, {3, 3}}
 };
 static HBITMAP skill_atlas;
+static WNDPROC previous_window_proc;
+static BOOL swallow_left_up;
 
 static IDirect3D9 *(WINAPI *game_create_d3d)(UINT);
 static HRESULT (WINAPI *game_create_device)(IDirect3D9 *, UINT, D3DDEVTYPE, HWND, DWORD,
                                            D3DPRESENT_PARAMETERS *, IDirect3DDevice9 **);
 static HRESULT (WINAPI *game_end_scene)(IDirect3DDevice9 *);
+
+/* Consume clicks on skill cards before the game interprets them as attacks. */
+static LRESULT CALLBACK skill_window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    WNDPROC previous = previous_window_proc;
+    if (message == WM_LBUTTONDOWN && InterlockedCompareExchange(&panel_input_open, 0, 0)) {
+        RECT client;
+        if (GetClientRect(window, &client)) {
+            int scale = InterlockedCompareExchange(&panel_input_scale, 0, 0);
+            int branch = skill_branch_at((short)LOWORD(lparam), (short)HIWORD(lparam),
+                                         client.right - client.left, client.bottom - client.top,
+                                         (float)scale / 1000.0f);
+            if (branch) {
+                InterlockedExchange(&pending_skill_click, branch);
+                swallow_left_up = TRUE;
+                return 0;
+            }
+        }
+    } else if (message == WM_LBUTTONUP && swallow_left_up) {
+        swallow_left_up = FALSE;
+        return 0;
+    }
+    if (message == WM_NCDESTROY) {
+        previous_window_proc = NULL;
+        swallow_left_up = FALSE;
+    }
+    return previous ? CallWindowProcW(previous, window, message, wparam, lparam)
+                    : DefWindowProcW(window, message, wparam, lparam);
+}
+
+/* Subclass the game window once so skill-card clicks do not reach combat input. */
+static void attach_skill_window(HWND window)
+{
+    if (!window || (window == game_window && previous_window_proc)) return;
+    if (game_window && previous_window_proc && IsWindow(game_window) &&
+        (WNDPROC)GetWindowLongPtrW(game_window, GWLP_WNDPROC) == skill_window_proc)
+        SetWindowLongPtrW(game_window, GWLP_WNDPROC, (LONG_PTR)previous_window_proc);
+    game_window = window;
+    previous_window_proc = NULL;
+    SetLastError(0);
+    WNDPROC original = (WNDPROC)SetWindowLongPtrW(window, GWLP_WNDPROC, (LONG_PTR)skill_window_proc);
+    if (original || !GetLastError()) previous_window_proc = original;
+}
 
 /* Replace a Direct3D vtable entry while preserving its original pointer. */
 static BOOL replace_pointer(void **address, void *replacement, void **original)
@@ -127,7 +172,7 @@ static int paint_skill_tree(HDC dc, DWORD now)
     }
     if (pending(now, state.message_until)) line(dc, 32, 428, gold, state.message);
     else if (state.online) line(dc, 32, 428, gold, L"Active skills are available in solo play.");
-    line(dc, 32, 451, muted, L"Select a path with F9 or F10     ·     F11 resets near a town merchant");
+    line(dc, 32, 451, muted, L"Click a path or press F9 / F10     ·     F11 resets near a town merchant");
     return PANEL_HEIGHT;
 }
 
@@ -178,6 +223,7 @@ static void render_panel(IDirect3DDevice9 *device)
     const float height_scale = (float)viewport.Height / PANEL_HEIGHT;
     skill_panel_scale = width_scale < height_scale ? width_scale : height_scale;
     if (skill_panel_scale > 1.0f) skill_panel_scale = 1.0f;
+    InterlockedExchange(&panel_input_scale, (LONG)(skill_panel_scale * 1000.0f));
 
     BITMAPINFO bitmap_info = {0};
     bitmap_info.bmiHeader.biSize = sizeof(bitmap_info.bmiHeader);
@@ -276,7 +322,7 @@ static HRESULT WINAPI create_device(IDirect3D9 *d3d, UINT adapter, D3DDEVTYPE ty
 {
     HRESULT result = game_create_device(d3d, adapter, type, window, flags, parameters, device);
     if (SUCCEEDED(result) && device && *device) {
-        game_window = window ? window : parameters->hDeviceWindow;
+        attach_skill_window(window ? window : parameters->hDeviceWindow);
         void **table = *(void ***)*device;
         replace_pointer(table + 42, end_scene, (void **)&game_end_scene);
     }

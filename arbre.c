@@ -26,6 +26,9 @@ static ApplyHit apply_hit;
 __attribute__((used, unused)) static void *init_drop_list;
 static HWND game_window;
 static float skill_panel_scale = 1.0f;
+static volatile LONG pending_skill_click;
+static volatile LONG panel_input_open;
+static volatile LONG panel_input_scale = 1000;
 
 static CombatState combat;
 static PlayerState state;
@@ -109,6 +112,7 @@ static void clear_character(void)
     state.world = state.player = NULL;
     state.ready_at = state.block_until = state.message_until = 0;
     state.open = state.in_town = FALSE;
+    InterlockedExchange(&panel_input_open, FALSE);
     memset(&combat, 0, sizeof(combat));
 }
 
@@ -221,19 +225,12 @@ __attribute__((used)) static void process_tick(void *world, void *effects, void 
     const BOOL first = pressed(2, VK_F9, foreground);
     const BOOL second = pressed(3, VK_F10, foreground);
     const BOOL reset = pressed(4, VK_F11, foreground);
-    const BOOL clicked = foreground && GetAsyncKeyState(VK_LBUTTON) & 0x8000;
-    const BOOL click_edge = clicked && !state.down[5];
-    state.down[5] = clicked;
-    int click_branch = 0;
-    POINT cursor;
-    RECT client;
-    if (click_edge && state.open && GetCursorPos(&cursor) && ScreenToClient(game_window, &cursor) &&
-        GetClientRect(game_window, &client)) {
-        click_branch = skill_branch_at(cursor.x, cursor.y, client.right - client.left,
-                                      client.bottom - client.top, skill_panel_scale);
-    }
+    const int click_branch = (int)InterlockedExchange(&pending_skill_click, 0);
     const DWORD now = GetTickCount();
-    if (toggle) state.open = !state.open;
+    if (toggle) {
+        state.open = !state.open;
+        InterlockedExchange(&panel_input_open, state.open);
+    }
     if (state.open && (first || second || reset || click_branch)) {
         state.in_town = near_shop(world, FIELD(Position, state.player, 0x10));
         if (reset) {
